@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>近三个月发票 · 嘉安财务管理中心</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="invoices.js" defer></script>
+</head>
+<body>
+  <header><span class="brand">JIA AN</span><a href="../">财务管理中心</a></header>
+  <main>
+    <h1>近三个月发票</h1>
+    <p class="hint">选择财务给你的 QuickBooks 快照文件。发票明细仅在当前浏览器读取。</p>
+    <div class="load"><label for="file">选择发票快照</label><input id="file" type="file" accept=".json,application/json"><button id="forget" type="button" hidden>清除数据</button></div>
+    <p id="state" role="status">待选择快照</p>
+    <section id="view" hidden aria-labelledby="summary-title">
+      <h2 id="summary-title">开票概况</h2>
+      <p class="hint" id="coverage"></p>
+      <dl class="totals"><div><dt>发票张数</dt><dd id="count"></dd></div><div><dt>票面金额</dt><dd id="gross"></dd></div><div><dt>窗口内余额</dt><dd id="balance"></dd></div></dl>
+      <div class="filter"><label for="month">开票月份</label><select id="month"></select><label for="search">搜索发票号或客户</label><input id="search" type="search" maxlength="100"></div>
+      <div id="rows"></div>
+    </section>
+  </main>
+</body>
+</html>
