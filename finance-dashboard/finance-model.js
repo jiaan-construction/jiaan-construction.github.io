@@ -121,7 +121,7 @@ const finance = (() => {
             (!query.ruleScope || ruleScope(row,data.asOf) === query.ruleScope);
         case "claims": return matches("month",row.month) && claimMatches(row,query.status);
         case "invoices":
-          return matches("month",row.month) && matches("age",age(row,data.asOf).band) &&
+          return matches("month",data.real ? row.invoiceMonth : row.month) && matches("age",age(row,data.asOf).band) &&
             (query.status === "overdue" ? age(row,data.asOf).days > 0 :
               query.status === "outstanding" ? row.open == null || row.open > 0 : matches("status",row.status));
         case "receipts":

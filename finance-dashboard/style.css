@@ -281,3 +281,17 @@ dialog ul { padding-left: 1.25em; margin-bottom: 0; }
   .steps li { min-width: 82px; }
   .feed-tail { max-width: 120px; }
 }
+
+[hidden] { display:none !important; }
+.dashboard-lock { max-width:445px; margin:clamp(24px,12vh,120px) auto 24px; padding:22px; border:1px solid #e8e2dc; background:#fff; border-radius:12px; width:min(445px,calc(100% - 28px)); }
+.dashboard-lock h1 { margin:12px 0; font-size:clamp(24px,6vw,36px); }
+.dashboard-lock label { display:block; font-size:14px; margin-bottom:5px; }
+.dashboard-lock-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.dashboard-lock input { min-width:140px; flex:1; border:1px solid #d7cbc4; }
+.dashboard-lock input,.dashboard-lock button,.dashboard-filebar button { font:inherit; min-height:44px; border-radius:7px; padding:5px 8px; }
+.dashboard-lock button { color:#fff; background:#a8242d; border:0; cursor:pointer; }
+#dashboard-login-status { color:#9a272c; margin-top:8px; }
+.dashboard-filebar { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; padding:12px clamp(13px,3vw,36px) 0; }
+.dashboard-filebar input { max-width:100%; min-height:40px; }
+.dashboard-filebar button { border:1px solid #d7cbc4; background:white; cursor:pointer; }
+.dashboard-filebar p { width:100%; color:#615953; font-size:13px; }

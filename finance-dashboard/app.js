@@ -63,8 +63,8 @@ function proof(id, reference) {
     '" data-reference="' + esc(reference ?? id) + '">查看证据</button></p>';
 }
 
-function nameOf(id) {
-  const [name, legal] = demo.people[id] ?? ["人员待核", "身份未匹配"];
+function nameOf(id, fallback) {
+  const [name, legal] = demo.people[id] ?? [fallback || "人员待核", "身份未匹配"];
   return "<strong>" + esc(name) + "</strong><small>" + esc(legal) + "</small>";
 }
 
@@ -225,11 +225,11 @@ function advances() {
       return n ? badge(value + " " + n + " 笔", toneFor(value)) : "";
     }).join("");
     const body = items.map(r =>
-      '<article class="entry" id="' + r.id + '"><div class="entry-head"><strong>' + esc(r.site) + "</strong>" + badge(r.kind === "pending" && r.confirmed === false ? "疑似预支" : statusNames[r.kind], toneFor(statusNames[r.kind])) + "</div>" +
+      '<article class="entry" id="' + esc(r.id) + '"><div class="entry-head"><strong>' + esc(r.site) + "</strong>" + badge(r.kind === "pending" && r.confirmed === false ? "疑似预支" : statusNames[r.kind], toneFor(statusNames[r.kind])) + "</div>" +
       info([["登记日期", r.date], ["款项分类", r.confirmed === true ? "已确认预支" : "疑似预支"], ["预支金额", money(r.amount)], ["付款核证", r.payment], ["工资扣回月份", r.month ?? (r.kind === "exempt" ? "不适用" : "待核")],
         ["已扣回金额", r.kind === "exempt" ? "不适用" : money(r.deducted)], ["尚未扣回金额", r.kind === "exempt" ? "不适用" : money(r.open)], ["待核事项", r.note]]) +
       proof(r.id, r.ref) + "</article>").join("");
-    return card({ id:worker ? "worker-" + worker : "unassigned-" + items[0].id, title:nameOf(worker), side:counts, body:(worker ? summary : "") + body, open:items.some(r => r.id === effective("detail")) });
+    return card({ id:worker ? "worker-" + worker : "unassigned-" + items[0].id, title:nameOf(worker,items[0].payerName), side:counts, body:(worker ? summary : "") + body, open:items.some(r => r.id === effective("detail")) });
   };
   const results = workers.map(([worker,items])=>renderGroup(worker,items))
     .concat(unassigned.map(row=>renderGroup(null,[row])));
@@ -273,7 +273,7 @@ function payroll() {
           ? info([["银行出账月",cashMonth],["已核实付款",money(bankAmount(r,cashMonth))]])
           : info([["应发工资",money(r.gross)],["员工 CPF",money(r.cpf)],["预支扣款",money(r.advance)],["其他扣款",money(r.other)],
             ["实际应付",money(r.net)],["已核实付款",money(bankAmount(r))],["剩余待付",money(r.due)]]);
-        return '<article class="entry" id="'+esc(r.id)+'"><div class="entry-head"><strong>'+esc(r.month+" 工资 · "+r.site)+'</strong>'+
+        return '<article class="entry" id="'+esc(r.id)+'"><div class="entry-head"><strong>'+esc(r.month+" 工资 · "+(r.site ?? "工地待核"))+'</strong>'+
           badge(r.status,toneFor(r.status))+"</div>"+body+
           '<p class="proof">当期工资规则 '+reference+'</p>'+proof(r.id,r.ref)+
           '<h3 class="subheading">分笔付款</h3>'+
@@ -281,7 +281,7 @@ function payroll() {
             esc(money(part.amount))+'</strong>'+badge(part.state==="verified"?"银行已核":"证据待核",part.state==="verified"?"green":"amber")+proof(part.id)+"</div>").join("") ||
             '<p class="hint">当前范围未找到分笔凭证。</p>')+"</article>";
       }).join("");
-      const title = nameOf(worker) + "<small>"+esc([...new Set(records.map(r=>r.site))].join("、"))+"</small>";
+      const title = nameOf(worker,records[0].workerName) + "<small>"+esc([...new Set(records.map(r=>r.site).filter(Boolean))].join("、") || "工地待核")+"</small>";
       const side = records.length===1 ? badge(records[0].status,toneFor(records[0].status)) : badge(records.length+" 段工资");
       return card({id:"payroll-"+(worker ?? records[0].id),title,side,body:payments,open:records.some(r=>r.id===effective("detail"))});
     });
@@ -376,7 +376,7 @@ function invoices() {
   const statusOptions = receiptView ? [["verified","银行已核"],["unallocated","到账待分配"]] :
     [["outstanding","有未收或待核"],["overdue","逾期"],...distinct(demo.invoices,"status")];
   const filterFields = [
-    selectField("施工月份","month",monthChoices(),"全部月份"),
+    selectField(demo.real && !receiptView ? "开票月份" : "施工月份","month",monthChoices(),"全部月份"),
     selectField("客户","client",distinct(dataset,"client"),"全部客户"),
     selectField("工地","site",distinct(dataset.filter(r=>r.site),"site"),"全部工地"),
     selectField("状态","status",statusOptions,"全部状态"),
@@ -389,8 +389,9 @@ function invoices() {
     (receiptView?' aria-current="page"':"") + '>银行到账</a></nav>';
   const sum = read=>subtotal(finance.sumKnown(rows,read,complete("invoices")));
   const stats = receiptView ? [["已核银行到账",sum(r=>r.state==="verified"?r.amount:null)],["未分配到账",sum(r=>r.state==="verified"?r.unallocated:null)]] :
-    [["账面未收",sum(r=>r.open)],["逾期余额",subtotal(finance.sumKnown(rows.filter(r=>finance.age(r,demo.asOf).days>0),r=>r.open,complete("invoices")))],
-      ["账龄截至",dateText(demo.asOf)]];
+    [["票面金额",sum(r=>r.amount)],[demo.real ? "窗口内余额" : "账面未收",sum(r=>r.open)],
+      [demo.real ? "逾期" : "逾期余额", demo.real ? "缺全量账龄" : subtotal(finance.sumKnown(rows.filter(r=>finance.age(r,demo.asOf).days>0),r=>r.open,complete("invoices")))],
+      ["账龄截至",demo.real ? "待核" : dateText(demo.asOf)]];
   const results = receiptView ? rows.map(r=>card({id:r.id,title:"<strong>"+esc(r.id)+"</strong><small>"+esc(r.client ?? "客户待核")+"</small>",
     side:badge(r.unallocated>0 ? "到账待分配" : r.state==="verified" ? "银行已核" : "待核",r.unallocated>0?"amber":"gray"),
     body:info([["银行到账日",dateText(r.date)],["银行核证金额",money(r.amount)],["未分配金额",money(r.unallocated)],["施工月",r.month]])+
@@ -400,7 +401,7 @@ function invoices() {
       const aging = finance.age(r,demo.asOf);
       const related = finance.distinctRows(demo.receipts).flatMap(receipt=>receipt.state==="verified" ? receipt.allocations
         .filter(a=>a.invoiceId===r.id).map(a=>({id:receipt.id,date:receipt.date,amount:a.amount})) : []);
-      return card({id:r.id,title:"<strong>"+esc(r.id)+"</strong><small>"+esc(r.client+" · "+r.site)+"</small>",
+      return card({id:r.id,title:"<strong>"+esc(r.id)+"</strong><small>"+esc(r.client+" · "+(r.site ?? "工地待核"))+"</small>",
         side:badge(aging.days>0?"逾期":r.status,toneFor(aging.days>0?"逾期":r.status))+'<b class="card-amount">'+esc(money(r.open))+" 未收</b>",
         body:info([["施工月",r.month],["开票日",dateText(r.date)],["票面金额",money(r.amount)],["到期日",dateText(r.due)],
           ["账面已收",money(r.bookPaid)],["账面未收",money(r.open)],["账龄",aging.band],
@@ -472,9 +473,9 @@ content.addEventListener("click", event => {
   if (!button) return;
   const {record,reference} = button.dataset;
   document.querySelector("#evidence-body").innerHTML =
-    '<p class="release-version">模拟证据 · 待接入正式授权</p>' +
+    '<p class="release-version">' + (demo.real ? "本地来源记录" : "模拟证据 · 待接入正式授权") + '</p>' +
     info([["记录编号",record],["证据引用",reference]]) +
-    '<p class="hint">正式版每次打开均检查当前账户的记录范围和凭证权限。</p>';
+    '<p class="hint">' + (demo.real ? "原件由财务在内部系统核对。" : "正式版每次打开均检查当前账户的记录范围和凭证权限。") + '</p>';
   document.querySelector("#evidence").showModal();
 });
 
