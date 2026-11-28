@@ -20,3 +20,12 @@ summary { display:flex; justify-content:space-between; gap:8px; cursor:pointer; 
 summary small { display:block; }
 details p { margin:6px 0 0; }
 @media(max-width:420px) { .totals { grid-template-columns:1fr; } .filter input { width:100%; } }
+
+.lock { max-width:430px; padding:16px; margin-top:14px; background:white; border:1px solid #e8e2dc; border-radius:12px; }
+.lock h2 { margin:0 0 12px; }
+.lock label { display:block; color:#615953; margin-bottom:4px; }
+.lock-controls { display:flex; gap:8px; flex-wrap:wrap; }
+.lock-controls input { flex:1 1 150px; min-width:0; border:1px solid #d7cbc4; border-radius:7px; padding:5px 8px; }
+.lock-controls button { font-weight:650; cursor:pointer; }
+#lock-status:empty { display:none; }
+#lock-status { color:#9d2830; margin-bottom:0; }

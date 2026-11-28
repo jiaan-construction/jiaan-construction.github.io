@@ -8,6 +8,8 @@ const isDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(
 const statuses = new Map([["Deposited","QB 已结清"],["Viewed","已查看"],["Sent","已发送"],["Partially paid","部分付款"],["Unsent","待发送"]]);
 let snapshot = null;
 let selection = 0;
+let unlocked = false;
+const accessDigest = "a0f0196399ad8241f27cf2544de224840dfb4d0047d4cf5563d69794f5c1d8bf";
 
 function validate(value) {
   const { company, received, range, invoices, sha256 } = value ?? {};
@@ -67,6 +69,7 @@ function clear(message) {
 }
 
 $("file").addEventListener("change",async()=>{
+  if (!unlocked) return;
   const file = $("file").files[0];
   const request = ++selection;
   clear("正在读取快照…");
@@ -95,3 +98,49 @@ $("forget").addEventListener("click",()=>{
 });
 $("month").addEventListener("change",render);
 $("search").addEventListener("input",render);
+
+
+function lockPage() {
+  unlocked = false;
+  selection++;
+  $("file").value = "";
+  $("password").value = "";
+  $("lock-status").textContent = "";
+  $("password").removeAttribute("aria-invalid");
+  $("invoice-tools").hidden = true;
+  $("lock").hidden = false;
+  clear("待选择快照");
+}
+
+$("unlock").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const input = $("password");
+  const button = $("unlock-button");
+  const attempt = input.value;
+  input.value = "";
+  button.disabled = true;
+  try {
+    const bytes = new TextEncoder().encode("jia-an-invoices-v1:" + attempt);
+    const buffer = await crypto.subtle.digest("SHA-256",bytes);
+    const hash = [...new Uint8Array(buffer)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+    if (hash !== accessDigest) {
+      input.setAttribute("aria-invalid","true");
+      $("lock-status").textContent = "密码不正确，请重试。";
+      input.focus();
+      return;
+    }
+    unlocked = true;
+    $("lock").hidden = true;
+    $("invoice-tools").hidden = false;
+    $("file").focus();
+  } catch {
+    $("lock-status").textContent = "此浏览器无法验证密码，请通过正式 HTTPS 链接重试。";
+  } finally {
+    button.disabled = false;
+  }
+});
+$("relock").addEventListener("click",()=>{
+  lockPage();
+  $("password").focus();
+});
+window.addEventListener("pageshow",event=>{ if (event.persisted) lockPage(); });
