@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>嘉安财务管理中心</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="demo.js" defer></script>
+  <script src="finance-model.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content">跳至内容</a>
+  <div class="shell">
+    <aside class="rail">
+      <a class="brand" href="#home">
+        <img src="logo.png" alt="" width="42" height="42">
+        <span><strong>JIA AN</strong><small>嘉安财务管理中心</small></span>
+      </a>
+      <nav id="navigation" aria-label="财务模块"></nav>
+      <div class="rail-release"><span>界面版本</span><button type="button" data-release>2026.11.28.7 <span aria-hidden="true">↗</span></button></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <a class="mobile-brand" href="#home"><img src="logo.png" alt="" width="32" height="32"> <span>JIA AN <small>嘉安财务管理中心</small></span></a>
+        <div class="crumb">财务管理中心 <span aria-hidden="true">/</span> <strong id="crumb"></strong></div>
+        <div class="top-actions"><span class="demo"><i></i> 模拟数据</span><button type="button" class="update" data-release aria-label="版本更新">版本更新 <span aria-hidden="true">↗</span></button></div>
+      </header>
+      <main id="content" tabindex="-1"></main>
+    </div>
+  </div>
+  <dialog id="release" aria-labelledby="release-title">
+    <form method="dialog"><button class="close" aria-label="关闭">×</button></form>
+    <h2 id="release-title">版本更新</h2>
+    <p class="release-version">2026.11.28.7 · GitHub Pages 模拟版</p>
+    <ul><li>总览按资金、业务进度和待处理事项组织。</li><li>新增预支摘要、工资分笔、工地月度矩阵和应收账龄。</li><li>统一汇总与明细，补充证据追溯预览。</li></ul>
+  </dialog>
+  <dialog id="evidence" aria-labelledby="evidence-title">
+    <form method="dialog"><button class="close" aria-label="关闭">×</button></form>
+    <h2 id="evidence-title">证据追溯</h2>
+    <div id="evidence-body"></div>
+  </dialog>
+</body>
+</html>
