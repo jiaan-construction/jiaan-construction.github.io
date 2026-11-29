@@ -2,7 +2,7 @@
 
 const modules = {
   home: ["财务总览", "▦"], advances: ["工人预支", "▱"], payroll: ["工资发放", "▤"],
-  rates: ["工资架构", "≡"], claims: ["工地 Claim", "▥"], invoices: ["发票与回款", "↗"]
+  rates: ["工资架构", "≡"], claims: ["项目结算", "▥"], invoices: ["发票与回款", "↗"]
 };
 const moduleSetting = document.documentElement.dataset.visibleModules;
 const visibleModules = moduleSetting ? moduleSetting.split(",").filter(key=>Object.hasOwn(modules,key)) : Object.keys(modules);
@@ -447,6 +447,10 @@ function render() {
   document.querySelectorAll(".brand, .mobile-brand").forEach(link => {link.href = url(defaultModule);});
   if (page === "advances" && typeof advanceLedger !== "undefined") {
     advanceLedger.render(demo, pageState.filters);
+    return;
+  }
+  if (page === "claims" && typeof settlementView !== "undefined") {
+    settlementView.render(demo, pageState.filters);
     return;
   }
   if (page === "payroll" && typeof payrollRegister !== "undefined") {
