@@ -135,3 +135,8 @@
   .advance-detail-head .advance-portrait { width: 48px; height: 48px; }
   .advance-detail-totals { padding: 0 14px 12px; }
 }
+.advance-range { display: flex; flex-wrap: wrap; column-gap: 15px; row-gap: 3px; }
+.advance-legend { color: var(--adv-muted); }
+.advance-tabs .advance-review-link { margin-left: auto; }
+.advance-worker footer { justify-content: flex-end; }
+.advance-kpi-balance .advance-unknown, .advance-worker.review .advance-balance { color: var(--adv-muted); }
