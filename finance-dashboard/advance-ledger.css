@@ -71,3 +71,13 @@
   .advance-overview p { font-size:11px; }
   .advance-worker-name { font-size:13px; }
 }
+
+/* GH-20261129-14 repayment from the payroll deduction register */
+.advance-recovery strong { color: var(--green); white-space: nowrap; }
+.advance-pending-cash strong { color: #8a5a12; white-space: nowrap; }
+.advance-note { margin: 2px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.advance-exceptions { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: #fff3e2; color: #6f4a10; font-size: 13px; }
+.advance-exceptions summary { cursor: pointer; font-weight: 650; }
+.advance-exceptions ul { margin: 6px 0 2px; padding-left: 18px; display: grid; gap: 5px; }
+.advance-exceptions li { overflow-wrap: anywhere; }
+.advance-exceptions small { display: block; color: #9a7a4a; font-size: 11px; }
