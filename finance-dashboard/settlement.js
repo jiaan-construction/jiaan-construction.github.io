@@ -1,14 +1,17 @@
 "use strict";
 
-// Project settlement (GH-20261129-11): where each site's money is, month by month.
+// Project settlement (GH-20261129-11, GH-20261129-12): where each site's money is, month by month.
 // Data: demo.settlement = {projects:[{key,name,status,months:[{id,month,stages:{cards,claim,certificate,invoice,payment}}]}]}
-// States: done / partial / pending / unknown / na / none. Nothing here infers a state; it only displays the builder's.
+// States: done / partial / pending / unknown / na / none. Icons, money and month formats come from the shared display
+// layer (jiaanUI). Nothing here changes a recorded state; the only presentation rule is the settled month below.
 const settlementView = (() => {
   const STAGES = [["cards", "工卡"], ["claim", "Claim"], ["certificate", "证书"], ["invoice", "发票"], ["payment", "回款"]];
-  const ICON = {done: "✓", partial: "◐", pending: "○", unknown: "?", na: "·", none: "–"};
+  const STATUS = jiaanUI.STATUS;
   const OPEN = new Set(["pending", "partial"]);
-  const sgd = cents => Number.isSafeInteger(cents) ? "S$" + (cents / 100).toLocaleString("en-SG", {minimumFractionDigits: 2, maximumFractionDigits: 2}) : null;
-  const monthLabel = month => Number(month.slice(5)) + "月";
+  const {sgd, monthLabel, monthTitle} = jiaanUI;
+  // The three most recent months that are due for settlement: the month before this one (SGT) and the two before it.
+  const latestDue = jiaanUI.addMonths(jiaanUI.sgToday().slice(0, 7), -1);
+  const windowStart = jiaanUI.addMonths(latestDue, -2);
 
   // Cards that arrived but whose completeness is unconfirmed are shown, not treated as a blocker.
   const blocking = (key, stage) => OPEN.has(stage.state) && !(key === "cards" && stage.state === "partial");
@@ -17,6 +20,13 @@ const settlementView = (() => {
     for (const [key, name] of STAGES) if (blocking(key, row.stages[key])) return [key, name, row.stages[key]];
     return null;
   }
+
+  // Management view: a month whose invoice is fully paid and has no explicit open stage counts as settled and shows
+  // five green ticks. The recorded stages stay untouched and are listed in the month detail.
+  const settled = row => row.stages.payment.state === "done" && !row.stages.payment.overdue &&
+    !STAGES.some(([key]) => row.stages[key].state === "pending");
+  const unresolved = row => Boolean(openStage(row)) || OPEN.has(row.stages.payment.state);
+  const shownByDefault = row => row.month >= windowStart || unresolved(row);
 
   function summarise(project) {
     const open = project.months.filter(openStage);
@@ -33,9 +43,11 @@ const settlementView = (() => {
     return {open, overdue, unpaid, first, tone, label};
   }
 
-  function cell(stage, name) {
-    return '<span class="st-cell st-' + stage.state + (stage.overdue ? " st-overdue" : "") + '" title="' + esc(name + "：" + stage.label) +
-      '" aria-label="' + esc(name + "：" + stage.label) + '">' + ICON[stage.state] + '</span>';
+  function cell(stage, name, closed) {
+    const state = closed ? "done" : stage.state;
+    const text = closed ? name + "：本月已结清（原记录：" + stage.label + "）" : name + "：" + stage.label;
+    return '<span class="st-cell st-' + state + (closed ? " st-closed" : "") + (stage.overdue ? " st-overdue" : "") +
+      '" title="' + esc(text) + '" aria-label="' + esc(text) + '">' + STATUS[state].icon + '</span>';
   }
 
   function stageDetail(key, name, stage) {
@@ -64,35 +76,62 @@ const settlementView = (() => {
     } else if (stage.note && (stage.state === "unknown" || stage.state === "pending")) {
       body += '<small class="st-note">' + esc(stage.note) + '</small>';
     }
-    return '<li><span class="st-name">' + esc(name) + '</span><span class="st-value">' + cell(stage, name) +
+    return '<li><span class="st-name">' + esc(name) + '</span><span class="st-value">' + cell(stage, name, false) +
       '<span><b>' + esc(stage.label) + '</b>' + body + '</span></span></li>';
   }
 
   function monthRow(row) {
+    const closed = settled(row);
+    const older = row.month < windowStart;
     const files = typeof evidenceViewer === "object" ? evidenceViewer.button(row.id, "查看 Claim 包与票据") : "";
-    return '<details class="st-month" id="' + esc(row.id) + '"><summary class="st-grid">' +
-      '<span class="st-mlabel">' + esc(monthLabel(row.month)) + '</span>' +
-      STAGES.map(([key, name]) => cell(row.stages[key], name)).join("") + '</summary>' +
-      '<div class="st-detail"><p class="st-dtitle">' + esc(row.month.replace("-", " 年 ") + " 月") +
+    const flag = older && !closed && unresolved(row) ? '<small class="st-flag">历史未结</small>' : "";
+    return '<details class="st-month' + (closed ? " st-settled" : "") + '" id="' + esc(row.id) + '"' +
+      (shownByDefault(row) ? "" : " data-st-older hidden") + '><summary class="st-grid">' +
+      '<span class="st-mlabel">' + esc(monthLabel(row.month)) + flag + '</span>' +
+      STAGES.map(([key, name]) => cell(row.stages[key], name, closed)).join("") + '</summary>' +
+      '<div class="st-detail"><p class="st-dtitle">' + esc(monthTitle(row.month)) +
       (row.workflow ? '<span>' + esc(row.workflow) + '</span>' : "") + '</p>' +
+      (closed ? '<p class="st-closed-note">本月已结清，总览显示全绿。全绿只表示这一期结算闭环正常，下列为各环节的原始记录，未逐份核验的仍按原样显示。</p>' : "") +
       '<ul class="st-stages">' + STAGES.map(([key, name]) => stageDetail(key, name, row.stages[key])).join("") + '</ul>' +
       (files || '<p class="hint">该月本地没有 Claim、发票或证书文件。</p>') + '</div></details>';
   }
 
-  function projectCard(project, summary) {
+  function projectCard(project, summary, open) {
     const pending = summary.open.map(row => monthLabel(row.month));
     const next = summary.first ? monthLabel(summary.first[0].month) + " · " + summary.first[3].label : null;
-    return '<details class="st-project" id="' + esc("P-" + project.key) + '"><summary class="st-head">' +
+    const hidden = project.months.filter(row => !shownByDefault(row)).length;
+    const shown = project.months.length - hidden;
+    return '<details class="st-project" id="' + esc("P-" + project.key) + '"' + (open ? " open" : "") + '><summary class="st-head">' +
       '<span class="st-title"><strong>' + esc(project.name) + '</strong><small>' +
       esc(pending.length ? "未完成：" + pending.join("、") + (next ? " ｜ 下一步 " + next : "") : "各月无待办") +
       (summary.unpaid ? " ｜ 未收 " + sgd(summary.unpaid) : "") + '</small></span>' +
       '<span class="st-badge">' + badge(summary.label, summary.tone) + '<span class="advance-chevron" aria-hidden="true">›</span></span></summary>' +
-      '<div class="st-body"><div class="st-grid st-colhead" aria-hidden="true"><span>月份</span>' +
+      '<div class="st-body"><p class="st-scope">' + esc("近三个应结算月（" + monthLabel(windowStart) + "–" + monthLabel(latestDue) + "）＋更早未解决的月份") + '</p>' +
+      '<div class="st-grid st-colhead" aria-hidden="true"><span>月份</span>' +
       STAGES.map(([, name]) => '<span>' + name + '</span>').join("") + '</div>' +
-      project.months.map(monthRow).join("") + '</div></details>';
+      project.months.map(monthRow).join("") +
+      (shown ? "" : '<p class="hint st-empty">近三个月没有结算记录，更早月份已结清。</p>') +
+      (hidden ? '<button type="button" class="st-more" data-st-more aria-expanded="false" data-count="' + hidden + '">' +
+        '查看全部历史月份（另 ' + hidden + ' 个月）</button>' : "") + '</div></details>';
+  }
+
+  let listening = false;
+  function listen() {
+    if (listening) return;
+    listening = true;
+    content.addEventListener("click", event => {
+      const button = event.target.closest("[data-st-more]");
+      if (!button) return;
+      const body = button.closest(".st-body");
+      const expand = button.getAttribute("aria-expanded") !== "true";
+      body.querySelectorAll("[data-st-older]").forEach(row => { row.hidden = !expand; });
+      button.setAttribute("aria-expanded", String(expand));
+      button.textContent = expand ? "收起历史月份" : "查看全部历史月份（另 " + button.dataset.count + " 个月）";
+    });
   }
 
   function render(data, filters) {
+    listen();
     const projects = data.settlement?.projects || [];
     const rows = projects.map(project => ({project, summary: summarise(project)}));
     const current = rows.filter(row => row.summary.open.length).sort((a, b) =>
@@ -119,10 +158,11 @@ const settlementView = (() => {
       '<nav class="st-tabs" aria-label="项目范围"><a href="' + esc(url("claims")) + '"' + (tab === "current" ? ' aria-current="page"' : "") +
       '>当前项目 ' + current.length + '</a><a href="' + esc(url("claims", {view: "history"})) + '"' + (tab === "history" ? ' aria-current="page"' : "") +
       '>无待办 / 历史 ' + history.length + '</a></nav>' +
-      (shown.length ? '<div class="st-list">' + shown.map(row => projectCard(row.project, row.summary)).join("") + '</div>' :
+      (shown.length ? '<div class="st-list">' + shown.map(row => projectCard(row.project, row.summary, tab === "current")).join("") + '</div>' :
         '<div class="empty">暂无项目。</div>') +
-      '<p class="st-legend">' + [["done", "已完成"], ["partial", "部分 / 待确认"], ["pending", "待处理"], ["unknown", "记录不全"], ["na", "不适用"], ["none", "未到该环节"]]
-        .map(([state, text]) => '<span><span class="st-cell st-' + state + '">' + ICON[state] + '</span>' + text + '</span>').join("") + '</p></section>';
+      '<p class="st-legend">' + Object.entries(STATUS)
+        .map(([state, item]) => '<span><span class="st-cell st-' + state + '">' + item.icon + '</span>' + item.label + '</span>').join("") +
+      '<span><span class="st-cell st-done st-closed">✓</span>已结清（管理视图）</span></p></section>';
   }
   return {render};
 })();

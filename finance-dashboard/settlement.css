@@ -59,10 +59,24 @@
   .st-overview.advance-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .st-overview strong { font-size: clamp(16px, 5vw, 20px) !important; }
   .st-head { padding: 10px 12px; }
-  .st-grid { grid-template-columns: 40px repeat(5, minmax(0, 1fr)); }
+  .st-grid { grid-template-columns: 44px repeat(5, minmax(0, 1fr)); }
+  .st-flag { font-size: 9.5px; letter-spacing: -0.2px; }
   .st-mlabel { font-size: 13px; padding-left: 2px; }
   .st-cell { width: 24px; height: 24px; font-size: 13px; }
   .st-badge .badge { font-size: 11px; padding: 3px 7px; }
   .st-detail { padding: 9px 10px; }
   .st-stages > li { grid-template-columns: 44px 1fr; }
 }
+
+/* GH-20261129-12: default scope line, older-month flag, settled (management view) and the history toggle. */
+.st-scope { margin: 6px 6px 2px; font-size: 11.5px; color: var(--muted); }
+.st-mlabel { display: grid; gap: 1px; }
+.st-flag { font-size: 10px; font-weight: 600; color: var(--red); line-height: 1.1; white-space: nowrap; }
+.st-closed { box-shadow: inset 0 0 0 1.5px #9fd0b6; }
+.st-closed-note { margin: 0 0 6px; padding: 6px 8px; border-radius: 8px; background: #eef7f1; color: #2f5d47; font-size: 12px; }
+.st-more {
+  display: block; width: 100%; margin-top: 6px; min-height: 40px; border: 1px dashed var(--line); border-radius: 9px;
+  background: none; color: var(--muted); font-size: 13px; font-weight: 600;
+}
+.st-more:hover { color: var(--ink); border-color: #cfc5be; }
+.st-empty { margin: 8px 6px 2px; }

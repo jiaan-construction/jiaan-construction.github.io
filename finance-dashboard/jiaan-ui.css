@@ -1,0 +1,35 @@
+/* 嘉安 GitHub 页面共享展示层（GitHub 共享协议 §11）。各页引用本文件，不复制。
+   这里只放跨页面一致的东西：一级导航选项卡、状态语义颜色、金额不断行、读屏专用文字。
+   页面自己的布局、卡片和业务内容留在各页的样式里。品牌红取自 09-模板与标准件/07_品牌设计 的 Logo 红。 */
+:root {
+  --jn-brand: #e9272c;
+  --jn-red: #a8242d;
+  --jn-ink: #211c1b;
+  --jn-muted: #645d59;
+  --jn-line: #e8e2dc;
+  --jn-done: #24694d;      --jn-done-bg: #e7f4ed;
+  --jn-partial: #8a5a12;   --jn-partial-bg: #fff1df;
+  --jn-pending: #a8242d;   --jn-pending-ring: #e3a3a4;
+  --jn-unknown: #6a625e;   --jn-unknown-bg: #efebe8;
+  --jn-quiet: #b2aaa5;
+}
+
+/* 一级导航：页面顶部横向选项卡，常驻可见；当前模块红色下划线。 */
+.jn-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.jn-tabs::-webkit-scrollbar { display: none; }
+.jn-tabs a {
+  display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px;
+  color: var(--jn-muted); font-size: 15px; font-weight: 620; white-space: nowrap; text-decoration: none;
+  border-bottom: 2.5px solid transparent;
+}
+.jn-tabs a:hover { color: var(--jn-ink); }
+.jn-tabs a[aria-current="page"] { color: var(--jn-red); border-bottom-color: var(--jn-red); }
+.jn-tabs .nav-icon { display: none; }
+@media (max-width: 700px) {
+  .jn-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; }
+  .jn-tabs a { padding: 0 4px; font-size: 14.5px; }
+}
+
+/* 金额不在数字中间断行；读屏专用文字。 */
+.jn-money { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.jn-sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

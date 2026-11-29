@@ -437,7 +437,7 @@ const views = { advances, payroll, rates, claims, invoices };
 function render() {
   Object.assign(pageState, where());
   const { page } = pageState;
-  document.querySelector("#navigation").innerHTML = visibleModules.map(key => {
+  document.querySelector("[data-module-nav], #navigation").innerHTML = visibleModules.map(key => {
     const [label,icon] = modules[key];
     return '<a href="' + url(key) + '"' + (page === key ? ' aria-current="page"' : "") +
       '><span class="nav-icon" aria-hidden="true">' + icon + "</span><span>" + esc(label) + "</span></a>";
@@ -535,7 +535,7 @@ content.addEventListener("click", async event => {
   document.addEventListener("click", event => {
     if (shell.classList.contains("nav-open") && !event.target.closest("#navigation, .nav-toggle")) setOpen(false);
   });
-  document.querySelector("#navigation").addEventListener("click", event => {
+  document.querySelector("[data-module-nav], #navigation").addEventListener("click", event => {
     if (event.target.closest("a")) setOpen(false);
   });
   document.addEventListener("keydown", event => {
