@@ -512,6 +512,34 @@ content.addEventListener("click", async event => {
   }
 });
 
+// Phone top navigation (GH-20261129-10): one menu button opens the module list under the top bar.
+(() => {
+  const toggle = document.querySelector(".nav-toggle");
+  const shell = document.querySelector(".shell");
+  if (!toggle || !shell) return;
+  toggle.hidden = visibleModules.length < 2;
+  const setOpen = open => {
+    if (open) {
+      const bar = document.querySelector(".topbar").getBoundingClientRect();
+      shell.style.setProperty("--topbar-height", Math.max(0, Math.round(bar.bottom)) + "px");
+    }
+    shell.classList.toggle("nav-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "关闭财务模块菜单" : "打开财务模块菜单");
+  };
+  toggle.addEventListener("click", () => setOpen(!shell.classList.contains("nav-open")));
+  document.addEventListener("click", event => {
+    if (shell.classList.contains("nav-open") && !event.target.closest("#navigation, .nav-toggle")) setOpen(false);
+  });
+  document.querySelector("#navigation").addEventListener("click", event => {
+    if (event.target.closest("a")) setOpen(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && shell.classList.contains("nav-open")) { setOpen(false); toggle.focus(); }
+  });
+  window.addEventListener("hashchange", () => setOpen(false));
+})();
+
 window.addEventListener("hashchange", render);
 document.querySelectorAll("[data-release]").forEach(button =>
   button.addEventListener("click", () => document.querySelector("#release").showModal()));
