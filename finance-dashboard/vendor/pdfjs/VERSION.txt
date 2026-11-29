@@ -1,0 +1,2 @@
+pdfjs-dist 5.7.284 (Apache-2.0), legacy/build/pdf.min.mjs + pdf.worker.min.mjs + standard_fonts.
+Copied 2026-11-29 from the locally installed npm package; self-hosted so the finance page loads no external script.

@@ -84,17 +84,21 @@ const advanceLedger = (() => {
       ["银行出账",row.payment],
       ["实际付款日",row.paidAt],
       ...(Number.isSafeInteger(row.deducted) ? [["实际扣回",moneyShort(row.deducted)]] : []),
-      ["原件存档",row.evidenceFile ? "按登记编号从付款索引查看" : "银行凭证待补"]
+      ["原件存档",viewable(row.id) ? "已加密上线，可点「查看原始凭证」" :
+        row.evidenceFile ? "按登记编号从付款索引查看" : "银行凭证待补"]
     ];
     return '<details class="advance-evidence"><summary>凭证与核验</summary>'+info(facts)+
       proof(row.id,entry.ref || row.ref)+'</details>';
   }
+
+  const viewable = id => typeof evidenceViewer === "object" && evidenceViewer.count(id) > 0;
 
   function entryHtml(entry) {
     const {row} = entry;
     return '<li class="advance-transaction" id="'+esc(entry.id)+'"><div class="advance-transaction-main"><div><b>'+
       esc(entry.title)+'</b><small>'+esc([entry.date,row.month && row.month+" 工资"].filter(Boolean).join(" · "))+
       '</small></div><strong>'+esc(Number.isSafeInteger(entry.amount)?moneyShort(entry.amount):"—")+'</strong></div>'+
+      (entry.id===row.id && viewable(row.id) ? evidenceViewer.button(row.id) : "")+
       evidence(row,entry)+'</li>';
   }
 

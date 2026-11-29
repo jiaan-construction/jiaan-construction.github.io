@@ -1,18 +1,20 @@
 <!DOCTYPE html>
-<html lang="zh-Hans" data-visible-modules="advances,payroll" data-layout="compact" data-finance-version="2026.11.29.7">
+<html lang="zh-Hans" data-visible-modules="advances,payroll" data-layout="compact" data-finance-version="2026.11.29.8">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
   <title>嘉安财务管理中心</title>
-  <link rel="stylesheet" href="style.css?v=2026.11.29.7">
-  <link rel="stylesheet" href="advance-ledger.css?v=2026.11.29.7">
-  <script src="encrypted-data.js?v=2026.11.29.7" defer></script>
-  <script src="finance-model.js?v=2026.11.29.7" defer></script>
-  <script src="advance-ledger.js?v=2026.11.29.7" defer></script>
-  <script src="payroll-register.js?v=2026.11.29.7" defer></script>
-  <script src="app.js?v=2026.11.29.7" defer></script>
+  <link rel="stylesheet" href="style.css?v=2026.11.29.8">
+  <link rel="stylesheet" href="advance-ledger.css?v=2026.11.29.8">
+  <link rel="stylesheet" href="evidence-viewer.css?v=2026.11.29.8">
+  <script src="encrypted-data.js?v=2026.11.29.8" defer></script>
+  <script src="finance-model.js?v=2026.11.29.8" defer></script>
+  <script src="advance-ledger.js?v=2026.11.29.8" defer></script>
+  <script src="payroll-register.js?v=2026.11.29.8" defer></script>
+  <script src="evidence-viewer.js?v=2026.11.29.8" defer></script>
+  <script src="app.js?v=2026.11.29.8" defer></script>
 </head>
 <body>
   <section id="dashboard-lock" class="dashboard-lock" aria-labelledby="dashboard-lock-title">
@@ -34,7 +36,7 @@
         <span><strong>JIA AN</strong><small>嘉安财务管理中心</small></span>
       </a>
       <nav id="navigation" aria-label="财务模块"></nav>
-      <div class="rail-release"><span>界面版本</span><button type="button" data-release>2026.11.29.7 <span aria-hidden="true">↗</span></button></div>
+      <div class="rail-release"><span>界面版本</span><button type="button" data-release>2026.11.29.8 <span aria-hidden="true">↗</span></button></div>
     </aside>
     <div class="workspace">
       <header class="topbar">
@@ -50,7 +52,7 @@
   <dialog id="release" aria-labelledby="release-title">
     <form method="dialog"><button class="close" aria-label="关闭">×</button></form>
     <h2 id="release-title">版本更新</h2>
-    <p class="release-version">2026.11.29.7 · 内部财务数据</p>
+    <p class="release-version">2026.11.29.8 · 内部财务数据</p>
     <ul><li>从财务专用链接打开后输入密码，自动读取已发布数据。</li><li>恢复工资发放，按工资所属月份查看正式历史工资单。</li><li>各模块标示覆盖范围和待核信息。</li></ul>
   </dialog>
   <dialog id="evidence" aria-labelledby="evidence-title">

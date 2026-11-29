@@ -40,7 +40,8 @@ const payrollRegister = (() => {
     const payments=paymentList(row.parts);
     const variance = row.paid !== null && row.net !== row.paid;
     const unallocated = row.parts.some(part=>part.bank!=null && part.wage==null);
-    return '<div class="payroll-statement"><h3>'+esc(row.month+" · "+row.period)+'</h3>'+
+    const original = typeof evidenceViewer === "object" ? evidenceViewer.button(row.id,"查看原始发薪单") : "";
+    return '<div class="payroll-statement"><h3>'+esc(row.month+" · "+row.period)+'</h3>'+original+
       (row.confirmedDraft ? '<p class="hint">原单标草算，金额及付款由用户确认。</p>' : "")+
       '<h4>收款资料</h4><dl class="info-grid">'+cells(fields)+'</dl>'+
       '<h4>工资金额拆分</h4><ul class="payroll-lines">'+
