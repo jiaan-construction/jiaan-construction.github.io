@@ -40,7 +40,9 @@ async function lookupEvidence(id) {
 }
 
 async function readData() {
-  const response = await fetch("finance-data.enc.json", {cache: "no-store", credentials: "omit", redirect: "error"});
+  const version = document.documentElement.dataset.financeVersion;
+  const path = "finance-data.enc.json" + (version ? "?v="+encodeURIComponent(version) : "");
+  const response = await fetch(path, {cache: "no-store", credentials: "omit", redirect: "error"});
   if (!response.ok) throw Error("fetch");
   const pack = await response.json();
   if (pack.v !== 1 || pack.iter !== 600000 || typeof pack.data !== "string" || pack.data.length > 4_000_000) {

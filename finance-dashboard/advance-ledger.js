@@ -3,8 +3,6 @@
 const advanceLedger = (() => {
   const tabs = [["current","当前往来"],["history","已结清历史"]];
   const amountLegend = '<span class="advance-legend">— 表示金额尚未核实，不代表零。</span>';
-  const kinds = {identity:"员工身份待核",purpose:"款项用途待核",bank:"银行出账待核",
-    plan:"工资扣回安排待核",deduction:"实际扣回金额待核",balance:"余额待核"};
 
   function reviewKeys(row) {
     const keys = [...(row.reviewChecks || [])];
@@ -102,14 +100,15 @@ const advanceLedger = (() => {
   }
 
   function personHeading(profile) {
-    return portrait(profile) + '<div><strong class="advance-worker-name">' + esc(profile.display) + '</strong>' +
+    return portrait(profile) + '<div><strong class="advance-worker-name">' + esc(profile.display) +
+      (profile.unmatched ? '<small class="advance-pending">待核</small>' : '') + '</strong>' +
       (profile.legal && profile.display.toLocaleLowerCase() !== profile.legal.toLocaleLowerCase() ?
         '<small class="advance-legal">' + esc(profile.legal) + '</small>' : '') +
       (profile.site ? '<span class="advance-site">' + esc(profile.site) + '</span>' : '') + '</div>';
   }
 
   function employeeCard(group, filters) {
-    const {account,scope,profile,latest,uid} = group;
+    const {account,scope,profile,latest,uid,entry} = group;
     const balance = account.state === "exempt" ? "不适用" : amount(account.open,{balance:true});
     return '<article class="advance-worker '+account.state+'"><header class="advance-person">' +
       personHeading(profile) + '</header><div class="advance-balance"><span>未扣回余额</span><strong>' +
@@ -119,32 +118,22 @@ const advanceLedger = (() => {
       '</strong>'+amountNote(scope.deducted)+'</div></div>' +
       '<p class="advance-worker-meta">'+(latest ? '<span>最近预支 ' + esc(shortDate(latest)) + '</span>' : '')+
       '<span>'+group.rows.length+' 笔往来</span></p>' +
-      '<footer><a href="'+esc(url("advances",{...filters,worker:uid,detail:""}))+
+      '<footer><a href="'+esc(url("advances",{...filters,worker:uid,entry,detail:""}))+
       '" class="advance-open">查看个人账本 <span aria-hidden="true">›</span></a></footer></article>';
   }
 
-  function evidenceDetails(row, entry) {
-    const details = [
-      ["员工编号", row.worker], ["付款记录编号", row.id], ["身份核验", row.worker ? (row.identityEvidence || "已关联员工档案") : "员工身份待核"],
-      ["银行出账核验", row.payment], ["实际付款日", row.paidAt],
-      ["实际付款金额", row.paidAmount == null ? "待核" : moneyShort(row.paidAmount)],
-      ["计划扣回金额", row.plannedDeduction == null ? "待核" : moneyShort(row.plannedDeduction)],
-      ["实际扣回金额", row.deducted == null ? "待核" : moneyShort(row.deducted)],
-      ["款项性质", row.classification],
-      ["核对事项", reviewKeys(row).map(code => kinds[code]).filter(Boolean).join(" · ") || "无"],
-      ["来源", entry.ref || row.ref]
-    ];
-    return '<details class="advance-proof"><summary>财务核验详情</summary>' + info(details) +
-      proof(row.id,entry.ref || row.ref) + '</details>';
+  function unmatchedGroup(row, data) {
+    const summary = workerSummary([row], false);
+    return {rows:[row], allRows:[row], account:summary, scope:summary, entry:data.advances.indexOf(row)+1,
+      latest:row.confirmed && row.date,
+      profile:{display:row.payerName || "未登记姓名", unmatched:true}};
   }
 
-  function timelineEntry(entry, showReview = false) {
+  function timelineEntry(entry) {
     const {row} = entry;
-    const tags = showReview && entry.isOriginal ? reviewKeys(row).map(code => kinds[code]).filter(Boolean) : [];
     return '<li class="advance-transaction" id="'+esc(entry.isOriginal ? row.id : entry.id)+'"><div class="advance-transaction-main">' +
       '<div><b>'+esc(entry.title)+'</b><small>'+esc([entry.date,row.month && row.month+" 工资"].filter(Boolean).join(" · "))+'</small></div>' +
-      '<strong>'+esc(entry.amount == null ? "—" : moneyShort(entry.amount))+'</strong></div>' +
-      (tags.length ? '<p class="advance-exception">'+esc(tags.join(" · "))+'</p>' : '') + evidenceDetails(row,entry) + '</li>';
+      '<strong>'+esc(entry.amount == null ? "—" : moneyShort(entry.amount))+'</strong></div></li>';
   }
 
   function original(row) {
@@ -156,6 +145,7 @@ const advanceLedger = (() => {
     const {account, profile, allRows} = group;
     const back = {...filters};
     delete back.worker;
+    delete back.entry;
     delete back.detail;
     const entries = allRows.flatMap(row => [
       original(row),
@@ -175,11 +165,12 @@ const advanceLedger = (() => {
   function render(data, filters) {
     const query = queryLedger(data, filters);
     const deepRecord = filters.detail && query.selected.find(row => row.id===filters.detail);
-    const view = filters.book === "review" || tabs.some(([name])=>name===filters.book) ? filters.book :
-      (filters.status === "pending" || (deepRecord && !deepRecord.worker)) ? "review" : "current";
+    const view = filters.book === "history" ? "history" : "current";
     const searchBase = {...filters,book:view};
     const worker = filters.worker || deepRecord?.worker;
-    const account = query.groups.find(group=>group.uid===worker);
+    const single = (/^\d+$/.test(filters.entry || "") && data.advances[Number(filters.entry)-1]) || deepRecord;
+    const account = query.groups.find(group=>group.uid===worker) ||
+      (single && !single.worker && unmatchedGroup(single,data));
     if (account) {
       const focusRecord = filters.detail && document.activeElement?.dataset?.record !== filters.detail;
       content.innerHTML = detail(account,searchBase);
@@ -204,9 +195,7 @@ const advanceLedger = (() => {
       '</div><div><span>涉及员工人数</span><strong id="advance-person-count">'+query.groups.length+' <small>人</small></strong></div></section>'+
       '<p class="advance-range">'+esc(infoRange)+amountLegend+'</p><nav class="advance-tabs" aria-label="预支视图">'+
       tabs.map(([key,label])=>'<a href="'+esc(url("advances",{...filters,book:key,check:"",status:"",detail:""}))+
-        '"'+(key===view?' aria-current="page"':'')+'>'+label+'</a>').join("")+
-      '<a class="advance-review-link" href="'+esc(url("advances",{...filters,book:"review",check:"",status:"",detail:""}))+
-      '"'+(view==="review"?' aria-current="page"':'')+'>数据核对</a></nav>'+
+        '"'+(key===view?' aria-current="page"':'')+'>'+label+'</a>').join("")+'</nav>'+
       '<form class="advance-filters" role="search"><div class="advance-filters-main">'+
       '<label class="advance-search"><span class="sr-only">搜索工人</span><i aria-hidden="true"></i><input type="search" name="q" aria-label="搜索工人" placeholder="搜索姓名、花名或工地" value="'+
       esc(filters.q || "")+'"></label>'+selectField("登记月份","month",months,"全部月份")+
@@ -214,25 +203,16 @@ const advanceLedger = (() => {
       '" aria-controls="advance-more">筛选</button></div>'+
       '<div id="advance-more" class="advance-more" '+(filters.deduction || filters.assignment || filters.site || filters.check ? "" : "hidden")+'>'+
       selectField("当前工地","assignment",assignments.map(site => [site,site]),"全部工地")+
-      selectField("扣回工资月","deduction",view==="review" ? [...months,["unknown","月份待核"]] : months,"全部月份")+
-      (view==="review" ? selectField("核对事项","check",Object.entries(kinds),"全部事项") : '')+
+      selectField("扣回工资月","deduction",months,"全部月份")+
       '<button type="button" class="advance-reset">清除筛选</button></div></form>'+
       '<div id="advance-results" aria-live="polite"></div></section>';
-    const filtered = query.groups.filter(group => view === "history" ? group.account.state === "closed" : group.account.state !== "closed");
-    const results = content.querySelector("#advance-results");
-    if (view === "review") {
-      const linked = query.selected.filter(row => row.worker && reviewKeys(row).length);
-      const reviewList = (label, rows, isLinked) => rows.length ?
-        '<section class="advance-unlinked'+(isLinked ? ' advance-linked-review' : '')+'"><h2>'+label+
-        ' <small>'+rows.length+' 笔</small></h2><ol class="advance-timeline">'+rows.map(row=>
-          timelineEntry({...original(row),title:isLinked ? person(data,row.worker).display : row.payerName || "收款人未知"},true))
-          .join("")+'</ol></section>' : "";
-      results.innerHTML = reviewList("未匹配员工",query.orphan,false) + reviewList("其余核对事项",linked,true) || emptyState();
-    } else {
-      results.innerHTML = filtered.length ? '<div class="advance-section-title"><h2>'+tabs.find(([key])=>key===view)[1]+
-        '</h2><span>'+filtered.length+' 位员工</span></div><div class="advance-grid">'+
-        filtered.map(group=>employeeCard(group,pageState.filters)).join("")+'</div>' : emptyState();
-    }
+    const employees = query.groups.filter(group => view === "history" ? group.account.state === "closed" : group.account.state !== "closed");
+    const unmatched = view === "current" ? query.orphan.map(row=>unmatchedGroup(row,data)) : [];
+    const cards = [...employees, ...unmatched];
+    content.querySelector("#advance-results").innerHTML = cards.length ?
+      '<div class="advance-section-title"><h2>'+tabs.find(([key])=>key===view)[1]+
+      '</h2><span>'+employees.length+' 位员工'+(unmatched.length ? ' · '+unmatched.length+' 笔独立往来' : '')+
+      '</span></div><div class="advance-grid">'+cards.map(group=>employeeCard(group,pageState.filters)).join("")+'</div>' : emptyState();
     const form = content.querySelector(".advance-filters");
     form.addEventListener("submit", event=>event.preventDefault());
     function applyFilter(event) {

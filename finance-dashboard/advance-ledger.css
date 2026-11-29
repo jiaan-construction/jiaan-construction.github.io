@@ -140,3 +140,9 @@
 .advance-tabs .advance-review-link { margin-left: auto; }
 .advance-worker footer { justify-content: flex-end; }
 .advance-kpi-balance .advance-unknown, .advance-worker.review .advance-balance { color: var(--adv-muted); }
+.advance-worker.review .advance-balance { background: #f7f5f3; }
+.advance-detail-balance.review { color: var(--adv-muted); }
+.advance-pending {
+  display: inline-block; margin-left: 7px; padding: 2px 6px; border-radius: 5px;
+  background: #f4f1ed; color: #645d56; font-size: 10px; font-weight: 600; vertical-align: middle;
+}

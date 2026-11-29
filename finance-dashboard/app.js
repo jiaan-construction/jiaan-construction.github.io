@@ -4,6 +4,9 @@ const modules = {
   home: ["财务总览", "▦"], advances: ["工人预支", "▱"], payroll: ["工资发放", "▤"],
   rates: ["工资架构", "≡"], claims: ["工地 Claim", "▥"], invoices: ["发票与回款", "↗"]
 };
+const moduleSetting = document.documentElement.dataset.visibleModules;
+const visibleModules = moduleSetting ? moduleSetting.split(",").filter(key=>Object.hasOwn(modules,key)) : Object.keys(modules);
+const defaultModule = visibleModules[0] || "advances";
 const statusNames = { pending: "待确认", open: "尚未扣回", deducted: "已扣回", exempt: "无需扣回" };
 const sourceLabels = {
   advances: "预支登记", payroll: "工资发放", rates: "工资架构",
@@ -51,7 +54,8 @@ function url(page, parameters = {}) {
 function where() {
   const fragment = location.hash.slice(1);
   const [key, query] = (typeof dashboardRoute === "function" ? dashboardRoute(fragment) : fragment).split("?");
-  return { page: Object.hasOwn(modules, key) ? key : "home", filters: Object.fromEntries(new URLSearchParams(query)) };
+  return visibleModules.includes(key) ? {page:key,filters:Object.fromEntries(new URLSearchParams(query))} :
+    {page:defaultModule,filters:{}};
 }
 
 function info(entries) {
@@ -433,11 +437,14 @@ const views = { advances, payroll, rates, claims, invoices };
 function render() {
   Object.assign(pageState, where());
   const { page } = pageState;
-  document.querySelector("#navigation").innerHTML = Object.entries(modules).map(([key,[label,icon]]) =>
-    '<a href="' + url(key) + '"' + (page === key ? ' aria-current="page"' : "") +
-    '><span class="nav-icon" aria-hidden="true">' + icon + "</span><span>" + esc(label) + "</span></a>").join("");
+  document.querySelector("#navigation").innerHTML = visibleModules.map(key => {
+    const [label,icon] = modules[key];
+    return '<a href="' + url(key) + '"' + (page === key ? ' aria-current="page"' : "") +
+      '><span class="nav-icon" aria-hidden="true">' + icon + "</span><span>" + esc(label) + "</span></a>";
+  }).join("");
   document.querySelector("#crumb").textContent = modules[page][0];
   document.title = modules[page][0] + " · 嘉安财务管理中心";
+  document.querySelectorAll(".brand, .mobile-brand").forEach(link => {link.href = url(defaultModule);});
   if (page === "advances" && typeof advanceLedger !== "undefined") {
     advanceLedger.render(demo, pageState.filters);
     return;
