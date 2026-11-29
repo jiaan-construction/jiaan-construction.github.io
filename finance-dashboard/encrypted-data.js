@@ -1,8 +1,16 @@
 "use strict";
 
-const locationFields = new URLSearchParams(location.hash.slice(1));
-const suppliedKey = locationFields.get("k");
-const accessKey = /^[A-Za-z0-9_-]{43}$/.test(suppliedKey ?? "") ? suppliedKey : null;
+function keyFromFragment() {
+  const key = new URLSearchParams(location.hash.slice(1)).get("k");
+  return /^[A-Za-z0-9_-]{43}$/.test(key ?? "") ? key : null;
+}
+const accessKey = keyFromFragment();
+window.addEventListener("hashchange", () => {
+  if (keyFromFragment() !== accessKey) {
+    document.querySelector(".shell").hidden = true;
+    location.reload();
+  }
+});
 const dataModules = ["advances", "payroll", "rates", "claims", "invoices", "receipts", "activity"];
 const blankData = () => ({
   real: true, asOf: null, people: {}, sources: {}, months: [],

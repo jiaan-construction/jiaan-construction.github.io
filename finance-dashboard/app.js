@@ -438,6 +438,10 @@ function render() {
     '><span class="nav-icon" aria-hidden="true">' + icon + "</span><span>" + esc(label) + "</span></a>").join("");
   document.querySelector("#crumb").textContent = modules[page][0];
   document.title = modules[page][0] + " · 嘉安财务管理中心";
+  if (page === "advances" && typeof advanceLedger !== "undefined") {
+    advanceLedger.render(demo, pageState.filters);
+    return;
+  }
   if (page === "home") {
     content.innerHTML = dashboard();
     content.querySelectorAll("form").forEach(form => form.addEventListener("change", event => {

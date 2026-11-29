@@ -7,8 +7,10 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
   <title>嘉安财务管理中心</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="advance-ledger.css">
   <script src="encrypted-data.js" defer></script>
   <script src="finance-model.js" defer></script>
+  <script src="advance-ledger.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -31,7 +33,7 @@
         <span><strong>JIA AN</strong><small>嘉安财务管理中心</small></span>
       </a>
       <nav id="navigation" aria-label="财务模块"></nav>
-      <div class="rail-release"><span>界面版本</span><button type="button" data-release>2026.11.29.1 <span aria-hidden="true">↗</span></button></div>
+      <div class="rail-release"><span>界面版本</span><button type="button" data-release>2026.11.29.2 <span aria-hidden="true">↗</span></button></div>
     </aside>
     <div class="workspace">
       <header class="topbar">
@@ -50,8 +52,8 @@
   <dialog id="release" aria-labelledby="release-title">
     <form method="dialog"><button class="close" aria-label="关闭">×</button></form>
     <h2 id="release-title">版本更新</h2>
-    <p class="release-version">2026.11.29.1 · 内部财务数据</p>
-    <ul><li>从财务专用链接打开后输入密码，自动读取已发布数据。</li><li>首批覆盖工人预支、11 月 Claim 和 QuickBooks 未结发票。</li><li>各模块标示覆盖范围和待核信息。</li></ul>
+    <p class="release-version">2026.11.29.2 · 内部财务数据</p>
+    <ul><li>从财务专用链接打开后输入密码，自动读取已发布数据。</li><li>按员工查看预支余额、待核验及结清历史，点击进入个人账本。</li><li>各模块标示覆盖范围和待核信息。</li></ul>
   </dialog>
   <dialog id="evidence" aria-labelledby="evidence-title">
     <form method="dialog"><button class="close" aria-label="关闭">×</button></form>
