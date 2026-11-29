@@ -98,7 +98,9 @@ window.addEventListener("DOMContentLoaded", () => {
         for (const id of expanded) document.getElementById(id)?.setAttribute("open", "");
         scrollTo(0, previousScroll);
       }
-      status.textContent = "最近成功更新 " + timeText(next.refreshedAt);
+      const latest = next.sources.advances?.time || next.refreshedAt;
+      status.textContent = "更新 " + latest.slice(5,16).replace("T"," ") + " SGT";
+      status.title = "最近成功更新 " + timeText(latest);
       root.hidden = false;
       gate.hidden = true;
     } catch {

@@ -2,7 +2,6 @@
 
 const advanceLedger = (() => {
   const tabs = [["current","当前往来"],["history","已结清历史"]];
-  const amountLegend = '<span class="advance-legend">— 表示金额尚未核实，不代表零。</span>';
 
   function reviewKeys(row) {
     const keys = [...(row.reviewChecks || [])];
@@ -37,54 +36,38 @@ const advanceLedger = (() => {
     return {...data.advanceProfiles?.[uid], display:display || legal, legal};
   }
 
-  function queryLedger(data, filters) {
-    const all = finance.distinctRows(data.advances);
-    const allGroups = grouped(all.filter(row => row.worker), "worker");
-    const text = (filters.q ?? "").trim().toLocaleLowerCase();
-    const clean = value => String(value ?? "").toLocaleLowerCase();
-    const selected = all.filter(row => {
-      const employee = row.worker && person(data, row.worker);
-      return (!filters.month || finance.monthKey(row.date) === filters.month) &&
-        (!filters.status || filters.status === row.kind) &&
-        (!filters.check || reviewKeys(row).includes(filters.check)) &&
-        (!filters.project || row.project === filters.project) &&
-        (!filters.site || row.site === filters.site) &&
-        (!filters.assignment || employee?.site === filters.assignment) &&
-        (!filters.deduction || (row.month || "unknown") === filters.deduction) &&
-        (!text || [employee?.display, employee?.legal, employee?.site, row.payerName, row.site, row.id]
-          .some(value => clean(value).includes(text)));
+  function queryLedger(data) {
+    const records = finance.distinctRows(data.advances);
+    const sourceComplete = data.sources.advances?.complete === true;
+    const employees = [...grouped(records.filter(row=>row.worker),"worker")].map(([uid, rows]) => {
+      const profile = person(data,uid);
+      return ledgerGroup("worker-"+uid, rows, profile, sourceComplete || profile.advanceCoverageComplete === true);
     });
-    const groups = [...grouped(selected.filter(row => row.worker), "worker")].map(([uid, rows]) => {
-      const profile = person(data, uid);
-      const allRows = allGroups.get(uid);
-      const complete = profile.advanceCoverageComplete === true || data.sources.advances?.complete === true;
-      const account = workerSummary(allRows, complete);
-      const scope = workerSummary(rows, complete);
-      const latest = rows.filter(row => row.confirmed).map(row=>row.date).filter(Boolean).sort().at(-1);
-      return {uid, rows, allRows, profile, account, scope, latest};
-    });
-    const priority = {open:0,review:1,exempt:2,closed:3};
-    groups.sort((a,b) => priority[a.account.state]-priority[b.account.state] ||
-      (b.account.open.value ?? -1)-(a.account.open.value ?? -1) ||
-      (b.latest || "").localeCompare(a.latest || "") || a.uid.localeCompare(b.uid));
-    return {
-      selected, groups, orphan: selected.filter(row => !row.worker),
-      review: selected.filter(row => reviewKeys(row).length).length,
-      totals: finance.advanceSummary(selected, data.sources.advances?.complete === true)
-    };
+    const contacts = new Map();
+    for (const row of records.filter(row=>!row.worker)) {
+      const key = row.payeeGroup || row.id;
+      if (!contacts.has(key)) contacts.set(key,[]);
+      contacts.get(key).push(row);
+    }
+    const other = [...contacts].map(([key, rows]) => ledgerGroup("contact-"+key, rows,
+      {display:rows[0].payerName || "未登记姓名", unmatched:true}, false));
+    const groups = [...employees,...other];
+    const confirmedDebt = employees.filter(group=>group.account.open.value > 0).length;
+    const needsReview = employees.filter(group=>balancePending(group.account)).length;
+    const balance = finance.sumKnown(records.filter(row=>row.confirmed && row.kind!=="exempt"),row=>row.open,
+      sourceComplete && groups.every(group=>!balancePending(group.account)));
+    return {groups, confirmedDebt, needsReview, balance};
   }
+
+  function ledgerGroup(key, rows, profile, complete) {
+    const recent = rows.filter(row=>row.confirmed).map(row=>row.date).filter(Boolean).sort().at(-1);
+    return {key, rows, profile, recent, account:workerSummary(rows,complete)};
+  }
+
+  const balancePending = account => account.state !== "exempt" && (account.open.value == null || account.open.partial);
 
   function moneyShort(value) {
     return "S$" + new Intl.NumberFormat("en-SG",{minimumFractionDigits:2,maximumFractionDigits:2}).format(value / 100);
-  }
-
-  function amount(result, {balance = false} = {}) {
-    if (result.value == null || (balance && result.partial && result.value === 0)) return "—";
-    return moneyShort(result.value);
-  }
-
-  function amountNote(result) {
-    return result.partial && result.value != null ? '<small class="advance-amount-note">已核小计</small>' : "";
   }
 
   function shortDate(value) {
@@ -99,152 +82,105 @@ const advanceLedger = (() => {
       (photo ? '<img src="'+esc(profile.photo)+'" alt="">' : "") + '</span>';
   }
 
-  function personHeading(profile) {
-    return portrait(profile) + '<div><strong class="advance-worker-name">' + esc(profile.display) +
-      (profile.unmatched ? '<small class="advance-pending">待核</small>' : '') + '</strong>' +
-      (profile.legal && profile.display.toLocaleLowerCase() !== profile.legal.toLocaleLowerCase() ?
-        '<small class="advance-legal">' + esc(profile.legal) + '</small>' : '') +
-      (profile.site ? '<span class="advance-site">' + esc(profile.site) + '</span>' : '') + '</div>';
+  function balanceText(account) {
+    if (account.state === "exempt") return "不适用";
+    if (account.open.value > 0) return moneyShort(account.open.value);
+    return balancePending(account) ? "待核实" : moneyShort(account.open.value);
   }
 
-  function employeeCard(group, filters) {
-    const {account,scope,profile,latest,uid,entry} = group;
-    const balance = account.state === "exempt" ? "不适用" : amount(account.open,{balance:true});
-    return '<article class="advance-worker '+account.state+'"><header class="advance-person">' +
-      personHeading(profile) + '</header><div class="advance-balance"><span>未扣回余额</span><strong>' +
-      esc(balance) + '</strong>' + (account.open.value > 0 ? amountNote(account.open) : '') + '</div>' +
-      '<div class="advance-worker-totals"><div><span>累计确认预支</span><strong>'+esc(amount(scope.confirmed))+
-      '</strong>'+amountNote(scope.confirmed)+'</div><div><span>已扣回金额</span><strong>'+esc(amount(scope.deducted))+
-      '</strong>'+amountNote(scope.deducted)+'</div></div>' +
-      '<p class="advance-worker-meta">'+(latest ? '<span>最近预支 ' + esc(shortDate(latest)) + '</span>' : '')+
-      '<span>'+group.rows.length+' 笔往来</span></p>' +
-      '<footer><a href="'+esc(url("advances",{...filters,worker:uid,entry,detail:""}))+
-      '" class="advance-open">查看个人账本 <span aria-hidden="true">›</span></a></footer></article>';
+  function summaryMoney(result) {
+    return result.value == null || (result.partial && result.value === 0) ? "待核实" : moneyShort(result.value);
   }
 
-  function unmatchedGroup(row, data) {
-    const summary = workerSummary([row], false);
-    return {rows:[row], allRows:[row], account:summary, scope:summary, entry:data.advances.indexOf(row)+1,
-      latest:row.confirmed && row.date,
-      profile:{display:row.payerName || "未登记姓名", unmatched:true}};
+  function evidence(row, entry) {
+    const facts = [
+      ["付款登记编号",row.id],
+      ["来源",entry.ref || row.ref],
+      ["银行出账",row.payment],
+      ["实际付款日",row.paidAt],
+      ["实际扣回",Number.isSafeInteger(row.deducted) ? moneyShort(row.deducted) : "待核实"],
+      ["原件存档",row.evidenceFile ? "按登记编号从付款索引查看" : "银行凭证待补"]
+    ];
+    return '<details class="advance-evidence"><summary>凭证与核验</summary>'+info(facts)+
+      proof(row.id,entry.ref || row.ref)+'</details>';
   }
 
-  function timelineEntry(entry) {
+  function entryHtml(entry) {
     const {row} = entry;
-    return '<li class="advance-transaction" id="'+esc(entry.isOriginal ? row.id : entry.id)+'"><div class="advance-transaction-main">' +
-      '<div><b>'+esc(entry.title)+'</b><small>'+esc([entry.date,row.month && row.month+" 工资"].filter(Boolean).join(" · "))+'</small></div>' +
-      '<strong>'+esc(entry.amount == null ? "—" : moneyShort(entry.amount))+'</strong></div></li>';
+    return '<li class="advance-transaction" id="'+esc(entry.id)+'"><div class="advance-transaction-main"><div><b>'+
+      esc(entry.title)+'</b><small>'+esc([entry.date,row.month && row.month+" 工资"].filter(Boolean).join(" · "))+
+      '</small></div><strong>'+esc(Number.isSafeInteger(entry.amount)?moneyShort(entry.amount):"待核实")+'</strong></div>'+
+      evidence(row,entry)+'</li>';
   }
 
-  function original(row) {
-    return {row,id:row.id,date:row.date,amount:row.amount,
-      title:row.confirmed ? "预支登记" : "其他往来",isOriginal:true};
+  function statement(group) {
+    const {account,profile,rows} = group;
+    const dates = rows.map(row=>row.date).filter(Boolean).sort();
+    const entries = rows.flatMap(row => [
+      {row,id:row.id,date:row.date,amount:row.amount,title:row.confirmed ?
+        (row.id.startsWith("ADV-") ? "预支调整登记" : "预支登记") : "其他往来"},
+      ...(row.verifiedMovements || []).filter(entry=>entry.verified===true).map(entry=>({...entry,row}))
+    ]).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+    const checks = new Set(rows.flatMap(reviewKeys));
+    const missing = [!Number.isSafeInteger(profile.openingBalance) && "期初余额",
+      checks.has("bank") && "实际出账", checks.has("deduction") && "工资实扣及对应预支明细",
+      balancePending(account) && "还款及调整核对"].filter(Boolean);
+    return '<section class="advance-inline" aria-label="个人预支账本"><div class="advance-statement-title"><h2>个人预支账本</h2>'+
+      (dates.length ? '<span>登记期间 '+esc(dates[0] === dates.at(-1) ? dates[0] : dates[0]+" 至 "+dates.at(-1))+'</span>' : '')+
+      '</div>'+info([["当前未扣回余额",balanceText(account)+(account.open.partial && account.open.value > 0 ? "（已核小计）":"")],
+        ["期初未结清余额",Number.isSafeInteger(profile.openingBalance)?moneyShort(profile.openingBalance):"待核实"],
+        ["累计确认预支",summaryMoney(account.confirmed)+(account.confirmed.partial && account.confirmed.value>0?"（已确认小计）":"")],
+        ["累计确认扣回",summaryMoney(account.deducted)+(account.deducted.partial && account.deducted.value>0?"（已核小计）":"")]])+
+      (balancePending(account) && missing.length ? '<p class="advance-gap">余额缺少依据：'+esc(missing.join("、"))+'。</p>' : '')+
+      '<ol class="advance-timeline">'+entries.map(entryHtml).join("")+'</ol></section>';
   }
 
-  function detail(group, filters) {
-    const {account, profile, allRows} = group;
-    const back = {...filters};
-    delete back.worker;
-    delete back.entry;
-    delete back.detail;
-    const entries = allRows.flatMap(row => [
-      original(row),
-      ...(row.verifiedMovements || []).filter(item => item.verified === true).map(item => ({...item,row}))
-    ]).sort((a,b) => (b.date ?? "").localeCompare(a.date ?? ""));
-    return '<section class="advance-page advance-detail"><a href="'+esc(url("advances",back))+
-      '" class="advance-back">‹ 返回员工往来</a><header class="advance-detail-head"><div class="advance-person">'+
-      personHeading(profile)+'</div><div class="advance-detail-balance '+account.state+'"><span>未扣回余额</span><strong>'+
-      esc(account.state==="exempt" ? "不适用" : amount(account.open,{balance:true}))+'</strong>'+
-      (account.open.value > 0 ? amountNote(account.open) : '')+'</div></header><div class="advance-detail-totals">'+
-      info([[account.confirmed.partial && account.confirmed.known ? "累计确认预支（小计）" : "累计确认预支",amount(account.confirmed)],
-        [account.deducted.partial && account.deducted.known ? "已扣回金额（已核小计）" : "已扣回金额",amount(account.deducted)]])+
-      '</div><p class="advance-range">'+amountLegend+'</p><section class="advance-statement"><header><h2>个人预支账本</h2><span>全部往来 · 最近在前</span></header>'+
-      '<ol class="advance-timeline">'+entries.map(entry=>timelineEntry(entry)).join("")+'</ol></section></section>';
+  function rowHtml(group) {
+    const {profile,account,recent,key} = group;
+    const style = account.open.value > 0 ? " positive" : account.state === "closed" ? " settled" : "";
+    return '<details class="advance-entry" id="'+esc(key)+'"><summary class="advance-row"><span class="advance-person">'+
+      portrait(profile)+'<span class="advance-ident"><strong class="advance-worker-name">'+esc(profile.display)+
+      (profile.unmatched?'<small class="advance-pending">收款人</small>':'')+'</strong>'+
+      (profile.legal && profile.display.toLocaleLowerCase()!==profile.legal.toLocaleLowerCase()?
+        '<small class="advance-legal">'+esc(profile.legal)+'</small>':'')+
+      '</span></span><span class="advance-site">'+(profile.site?esc(profile.site):'')+
+      '</span><span class="advance-recent">'+(recent?esc(shortDate(recent)):'')+
+      '</span><span class="advance-row-balance'+style+'"><strong>'+esc(balanceText(account))+'</strong>'+
+      (account.open.partial && account.open.value>0?'<small>已核小计</small>':'')+
+      '</span><span class="advance-chevron" aria-hidden="true">›</span></summary>'+statement(group)+'</details>';
   }
 
   function render(data, filters) {
-    const query = queryLedger(data, filters);
-    const deepRecord = filters.detail && query.selected.find(row => row.id===filters.detail);
-    const view = filters.book === "history" ? "history" : "current";
-    const searchBase = {...filters,book:view};
-    const worker = filters.worker || deepRecord?.worker;
-    const single = (/^\d+$/.test(filters.entry || "") && data.advances[Number(filters.entry)-1]) || deepRecord;
-    const account = query.groups.find(group=>group.uid===worker) ||
-      (single && !single.worker && unmatchedGroup(single,data));
-    if (account) {
-      const focusRecord = filters.detail && document.activeElement?.dataset?.record !== filters.detail;
-      content.innerHTML = detail(account,searchBase);
-      if (focusRecord) document.getElementById(filters.detail)?.scrollIntoView({block:"nearest"});
-      else window.scrollTo(0,0);
-      return;
-    }
-    const dates = data.advances.map(row=>row.date).filter(Boolean).sort();
-    const months = [...new Set(dates.map(finance.monthKey))].reverse().map(month => [month, month.replace("-","年")+"月"]);
-    const assignments = [...new Set(Object.values(data.advanceProfiles || {}).map(row=>row.site).filter(Boolean))].sort();
-    const source = data.sources.advances;
-    const infoRange = filters.month ? filters.month+" 登记" : dates.length ? dates[0]+" 至 "+dates.at(-1)+" 登记" : "";
-    const sourceState = {failed:"同步失败",stale:"数据过期",missing:"尚未接入"}[source?.state];
-    const update = [sourceState, source?.time ? "更新于 " + source.time.slice(11,16) + " SGT" : ""].filter(Boolean).join(" · ");
-    content.innerHTML = '<section class="advance-page"><header class="advance-header"><div><h1>工人预支</h1>'+
-      '<p>按员工查看预支、扣回及未扣回余额。</p></div><span>'+esc(update)+'</span></header>'+
-      '<section class="advance-kpis" aria-label="预支财务摘要"><div><span>累计确认预支</span><strong>'+esc(amount(query.totals.confirmed))+
-      '</strong>'+amountNote(query.totals.confirmed)+'</div><div><span>已扣回金额</span><strong>'+esc(amount(query.totals.deducted))+
-      '</strong>'+amountNote(query.totals.deducted)+'</div><div class="advance-kpi-balance"><span>未扣回余额</span><strong'+
-      (query.totals.open.value > 0 ? '' : ' class="advance-unknown"')+'>'+
-      esc(amount(query.totals.open,{balance:true}))+'</strong>'+(query.totals.open.value>0 ? amountNote(query.totals.open) : '')+
-      '</div><div><span>涉及员工人数</span><strong id="advance-person-count">'+query.groups.length+' <small>人</small></strong></div></section>'+
-      '<p class="advance-range">'+esc(infoRange)+amountLegend+'</p><nav class="advance-tabs" aria-label="预支视图">'+
-      tabs.map(([key,label])=>'<a href="'+esc(url("advances",{...filters,book:key,check:"",status:"",detail:""}))+
-        '"'+(key===view?' aria-current="page"':'')+'>'+label+'</a>').join("")+'</nav>'+
-      '<form class="advance-filters" role="search"><div class="advance-filters-main">'+
-      '<label class="advance-search"><span class="sr-only">搜索工人</span><i aria-hidden="true"></i><input type="search" name="q" aria-label="搜索工人" placeholder="搜索姓名、花名或工地" value="'+
-      esc(filters.q || "")+'"></label>'+selectField("登记月份","month",months,"全部月份")+
-      '<button type="button" class="advance-show-filters" aria-expanded="'+Boolean(filters.deduction || filters.assignment || filters.site || filters.check)+
-      '" aria-controls="advance-more">筛选</button></div>'+
-      '<div id="advance-more" class="advance-more" '+(filters.deduction || filters.assignment || filters.site || filters.check ? "" : "hidden")+'>'+
-      selectField("当前工地","assignment",assignments.map(site => [site,site]),"全部工地")+
-      selectField("扣回工资月","deduction",months,"全部月份")+
-      '<button type="button" class="advance-reset">清除筛选</button></div></form>'+
-      '<div id="advance-results" aria-live="polite"></div></section>';
-    const employees = query.groups.filter(group => view === "history" ? group.account.state === "closed" : group.account.state !== "closed");
-    const unmatched = view === "current" ? query.orphan.map(row=>unmatchedGroup(row,data)) : [];
-    const cards = [...employees, ...unmatched];
-    content.querySelector("#advance-results").innerHTML = cards.length ?
-      '<div class="advance-section-title"><h2>'+tabs.find(([key])=>key===view)[1]+
-      '</h2><span>'+employees.length+' 位员工'+(unmatched.length ? ' · '+unmatched.length+' 笔独立往来' : '')+
-      '</span></div><div class="advance-grid">'+cards.map(group=>employeeCard(group,pageState.filters)).join("")+'</div>' : emptyState();
-    const form = content.querySelector(".advance-filters");
-    form.addEventListener("submit", event=>event.preventDefault());
-    function applyFilter(event) {
-      if (event.isComposing || !event.target.name) return;
-      const next = {...pageState.filters,[event.target.name]:event.target.value,book:view};
-      delete next.detail;
-      const advancedOpen = !form.querySelector("#advance-more").hidden;
-      const field = event.target.name;
-      const caret = field === "q" ? event.target.selectionStart : null;
-      history.replaceState(null,"",url("advances",next));
-      Object.assign(pageState,where());
-      render(data,pageState.filters);
-      const nextForm = content.querySelector(".advance-filters");
-      const target = nextForm.elements.namedItem(field);
-      if (advancedOpen) toggleFilters(nextForm,true);
-      target?.focus({preventScroll:true});
-      if (caret !== null) target.setSelectionRange(caret,caret);
-    }
-    form.addEventListener("input", applyFilter);
-    form.addEventListener("compositionend", applyFilter);
-    form.querySelector(".advance-show-filters").addEventListener("click",()=>toggleFilters(form,form.querySelector("#advance-more").hidden));
-    form.querySelector(".advance-reset").addEventListener("click",()=>{
-      history.replaceState(null,"",url("advances",{book:view}));
-      Object.assign(pageState,where());
-      render(data,pageState.filters);
-    });
-    if (filters.detail) document.getElementById(filters.detail)?.scrollIntoView({block:"nearest"});
-  }
-
-  function toggleFilters(form, open) {
-    form.querySelector("#advance-more").hidden = !open;
-    form.querySelector(".advance-show-filters").setAttribute("aria-expanded", open);
+    const {groups,confirmedDebt,needsReview,balance} = queryLedger(data);
+    const history = filters.book === "history";
+    const visible = groups.filter(group => history ? group.account.state === "closed" :
+      !["closed","exempt"].includes(group.account.state));
+    const known = visible.filter(group=>group.account.open.value > 0 || !balancePending(group.account))
+      .sort((a,b)=>(b.account.open.value ?? 0)-(a.account.open.value ?? 0));
+    const unknown = visible.filter(group=>group.account.open.value <= 0 && balancePending(group.account));
+    const status = data.sources.advances;
+    const dateLabel = status?.balanceAsOf ? "余额截至 "+status.balanceAsOf : "余额核验截止日尚未确认";
+    const scopeLabel = balance.partial ? (balance.value>0 ? "部分覆盖 · 显示已核小计" : "余额覆盖不完整") : "已核实";
+    const subgroup = (title, list) => list.length ? '<section class="advance-section"><h2>'+title+'</h2>'+
+      list.map(rowHtml).join("")+'</section>' : "";
+    content.innerHTML = '<section class="advance-page"><section class="advance-overview" aria-label="当前预支余额">'+
+      '<div class="advance-primary"><span>当前未扣回总额</span><strong>'+esc(summaryMoney(balance))+'</strong></div>'+
+      '<div><span>当前欠款人数</span><strong>'+confirmedDebt+' <small>人</small></strong><small>已核实</small></div>'+
+      '<div><span>余额待核验人数</span><strong>'+needsReview+' <small>人</small></strong></div>'+
+      '<p>'+esc(dateLabel)+' · '+esc(scopeLabel)+'</p></section>'+
+      '<nav class="advance-tabs" aria-label="预支视图">'+tabs.map(([key,label])=>
+        '<a href="'+esc(url("advances",{book:key==="history"?key:""}))+'"'+
+        ((key==="history")===history?' aria-current="page"':'')+'>'+label+'</a>').join("")+'</nav>'+
+      (visible.length ? '<div class="advance-table" aria-label="员工预支列表"><div class="advance-table-head">'+
+        '<span>员工</span><span>当前工地</span><span>最近预支</span><span>未扣回余额</span><span></span></div>'+
+        subgroup(history?"已结清":"已核实余额",known)+subgroup("余额待核实",unknown)+'</div>' :
+        '<div class="empty">'+(history?"暂无已核实结清的员工。":"暂无当前往来。")+'</div>')+'</section>';
+    const oldEntry = filters.entry ? data.advances[Number(filters.entry)-1] : data.advances.find(row=>row.id===filters.detail);
+    const worker = filters.worker || oldEntry?.worker;
+    const row = document.getElementById(worker ? "worker-"+worker :
+      oldEntry ? "contact-"+(oldEntry.payeeGroup || oldEntry.id) : "");
+    if (row) {row.open = true;row.scrollIntoView({block:"nearest"});}
+    else window.scrollTo(0,0);
   }
 
   return {render,queryLedger,workerSummary,reviewKeys};

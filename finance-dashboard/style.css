@@ -282,6 +282,30 @@ dialog ul { padding-left: 1.25em; margin-bottom: 0; }
   .feed-tail { max-width: 120px; }
 }
 
+[data-layout="compact"] .topbar { min-height: 52px; gap: 10px; }
+[data-layout="compact"] .crumb { display: flex; align-items: baseline; gap: 9px; white-space: nowrap; }
+[data-layout="compact"] .crumb span { margin: 0; }
+[data-layout="compact"] .crumb h1 { font-size: 18px; line-height: 1.2; color: var(--ink); }
+[data-layout="compact"] .mobile-brand, [data-layout="compact"] .rail-release { display: none; }
+[data-layout="compact"] .top-actions { gap: 10px; color: var(--muted); font-size: 12px; }
+[data-layout="compact"] #dashboard-data-status { white-space: nowrap; }
+.toolbar-status { padding: 1px 5px; border-radius: 4px; background: #f1efec; }
+[data-layout="compact"] .update { border: 0; padding: 4px; background: none; font-weight: 540; font-size: 12px; }
+.toolbar-lock { width: 34px; min-height: 34px; border: 1px solid var(--line); border-radius: 7px; background: #fff; display: grid; place-items: center; color: var(--muted); }
+.toolbar-lock span { width: 12px; height: 9px; margin-top: 5px; border: 1.5px solid currentColor; border-radius: 2px; position: relative; }
+.toolbar-lock span::before { content: ""; position: absolute; width: 7px; height: 7px; left: 1px; bottom: 6px; border: 1.5px solid currentColor; border-bottom: 0; border-radius: 5px 5px 0 0; }
+[data-layout="compact"] main { padding-top: 17px; }
+@media (max-width: 720px) {
+  [data-layout="compact"] .crumb { font-size:0; gap:0; }
+  [data-layout="compact"] .crumb span, [data-layout="compact"] .toolbar-status { display:none; }
+  [data-layout="compact"] .crumb h1 { font-size: 16px; }
+  [data-layout="compact"] .top-actions { gap: 5px; font-size: 10px; }
+  [data-layout="compact"] .update { font-size: 11px; }
+  [data-layout="compact"] .toolbar-lock { width:29px; min-height:31px; }
+  [data-layout="compact"][data-visible-modules="advances"] #navigation { display:none; }
+  [data-layout="compact"][data-visible-modules="advances"] main { padding-bottom:24px; }
+}
+
 [hidden] { display:none !important; }
 .dashboard-lock { max-width:445px; margin:clamp(24px,12vh,120px) auto 24px; padding:22px; border:1px solid #e8e2dc; background:#fff; border-radius:12px; width:min(445px,calc(100% - 28px)); }
 .dashboard-lock h1 { margin:12px 0; font-size:clamp(24px,6vw,36px); }
