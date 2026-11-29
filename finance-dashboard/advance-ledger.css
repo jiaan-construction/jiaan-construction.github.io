@@ -39,18 +39,6 @@
 .advance-entry[open] .advance-chevron { transform:rotate(90deg); }
 .advance-pending { display:inline-block; margin-left:5px; padding:0 4px; color:var(--balance-muted); background:#f3f0ed; border-radius:3px; font-size:10px; font-weight:550; }
 .advance-inline { padding:10px 13px 12px; background:#fcfaf8; border-top:1px solid var(--line); }
-.advance-statement-title { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:4px; }
-.advance-statement-title h2 { background:none; padding:0; color:var(--ink); font-size:14px; }
-.advance-statement-title span,.advance-gap { color:var(--balance-muted); font-size:12px; }
-.advance-inline > .info-grid { margin:8px 0; grid-template-columns:repeat(4,minmax(0,1fr)); }
-.advance-inline > .info-grid dd { overflow-wrap:anywhere; }
-.advance-gap { margin:5px 0 8px; }
-.advance-timeline { list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
-.advance-transaction { padding:7px 0; border-bottom:1px solid var(--line); }
-.advance-transaction-main { display:flex; justify-content:space-between; gap:10px; font-size:13px; }
-.advance-transaction-main small { display:block; color:var(--balance-muted); font-size:11px; }
-.advance-evidence summary { width:fit-content; cursor:pointer; font-size:11px; color:#55445e; }
-.advance-evidence .info-grid { margin:6px 0; }
 @media (max-width: 820px) {
   .advance-table-head { display:none; }
   .advance-row { grid-template-columns:minmax(0,1fr) minmax(66px,auto) 10px; gap:2px 6px; padding:6px 9px; }
@@ -61,8 +49,7 @@
   .advance-recent { grid-row:3; }
   .advance-row-balance { grid-column:2; grid-row:1/span 3; }
   .advance-chevron { grid-column:3; grid-row:1/span 3; }
-  .advance-inline > .info-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-}
+  }
 @media (max-width: 480px) {
   .advance-overview { grid-template-columns:1.25fr .92fr 1fr; gap:6px; padding:8px; }
   .advance-overview div > span { font-size:11px; }
@@ -73,11 +60,56 @@
 }
 
 /* GH-20261129-14 repayment from the payroll deduction register */
-.advance-recovery strong { color: var(--green); white-space: nowrap; }
-.advance-pending-cash strong { color: #8a5a12; white-space: nowrap; }
-.advance-note { margin: 2px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .advance-exceptions { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: #fff3e2; color: #6f4a10; font-size: 13px; }
 .advance-exceptions summary { cursor: pointer; font-weight: 650; }
 .advance-exceptions ul { margin: 6px 0 2px; padding-left: 18px; display: grid; gap: 5px; }
 .advance-exceptions li { overflow-wrap: anywhere; }
 .advance-exceptions small { display: block; color: #9a7a4a; font-size: 11px; }
+
+/* GH-20261129-15: balance-first list, three figures, one time-ordered flow, one evidence entry */
+.advance-row-balance strong { font-size:14px; white-space:nowrap; }
+.advance-row-balance.is-owed { color:var(--balance-red); }
+.advance-row-balance.is-owed strong { font-size:15px; }
+.advance-row-balance.is-clear { color:#336a50; }
+.advance-row-balance.is-muted strong { font-weight:600; color:var(--balance-muted); }
+.advance-subhead { margin:16px 0 0; font-size:13px; font-weight:650; color:var(--ink); }
+.advance-subhead small { display:block; margin-top:1px; font-size:11px; font-weight:500; color:var(--balance-muted); }
+.advance-figures { display:grid; grid-template-columns:1fr 1fr 1.25fr; gap:8px; margin:0 0 8px; }
+.advance-figures div { min-width:0; padding:7px 10px; background:#fff; border:1px solid var(--line); border-radius:8px; }
+.advance-figures dt { font-size:11px; color:var(--balance-muted); }
+.advance-figures dd { margin:1px 0 0; font-size:15px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.advance-figures small { display:block; font-size:10px; color:var(--balance-muted); }
+.advance-figures .is-main small { color:#8a5a12; }
+.advance-figures .is-main { border-color:#e3c3c8; background:#fdf6f7; }
+.advance-figures .is-main dd { font-size:19px; color:var(--balance-red); }
+.advance-plan,.advance-attribution { margin:-2px 0 8px; font-size:12px; color:var(--balance-muted); overflow-wrap:anywhere; }
+.advance-flow { list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
+.advance-flow-row {
+  display:grid; grid-template-columns:64px 64px minmax(0,1fr) auto; column-gap:10px; align-items:baseline;
+  padding:6px 0; border-bottom:1px solid var(--line); font-size:13px;
+}
+.flow-date { color:var(--balance-muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.flow-type { font-weight:650; }
+.flow-status { min-width:0; color:var(--balance-muted); font-size:12px; overflow-wrap:anywhere; }
+.flow-amount { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.advance-flow-row.is-recovery .flow-amount { color:var(--green); }
+.advance-flow-row.is-pending .flow-amount { color:#8a5a12; }
+.flow-issue { grid-column:2/-1; margin-top:2px; padding-left:8px; border-left:2px solid #e2b867; color:#6f4a10; font-size:11px; overflow-wrap:anywhere; }
+.advance-checks { margin-top:6px; font-size:12px; }
+.advance-checks summary { width:fit-content; cursor:pointer; color:var(--balance-muted); }
+.advance-checks ul { list-style:none; margin:4px 0 0; padding:0; display:grid; gap:4px; }
+.advance-checks li { display:grid; grid-template-columns:auto 1fr; column-gap:8px; overflow-wrap:anywhere; }
+.advance-checks li span { color:var(--balance-muted); }
+.advance-checks li small { grid-column:2; color:#9a918a; font-size:10px; }
+@media (max-width: 560px) {
+  .advance-figures { grid-template-columns:1fr 1fr; }
+  .advance-figures .is-main { grid-column:1/-1; order:-1; }
+  .advance-flow-row { grid-template-columns:auto minmax(0,1fr) auto; row-gap:1px; }
+  .flow-type { grid-column:1; grid-row:1; }
+  .flow-amount { grid-column:3; grid-row:1; }
+  .flow-date { grid-column:1; grid-row:2; font-size:11px; }
+  .flow-status { grid-column:2/-1; grid-row:2; font-size:11px; }
+  .flow-issue { grid-column:1/-1; }
+  .advance-checks li { grid-template-columns:1fr; }
+  .advance-checks li small { grid-column:1; }
+}

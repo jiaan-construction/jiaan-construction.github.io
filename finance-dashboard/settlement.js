@@ -96,6 +96,16 @@ const settlementView = (() => {
       (files || '<p class="hint">该月本地没有 Claim、发票或证书文件。</p>') + '</div></details>';
   }
 
+  // GH-20261129-15: one entry reads every month's Claim pack, certificates and invoices in month order;
+  // the per-month entry stays in each month's detail.
+  function allFiles(project) {
+    if (typeof evidenceViewer !== "object") return "";
+    const items = [...project.months].sort((a, b) => a.month.localeCompare(b.month)).map(row => ({record: row.id,
+      caption: monthTitle(row.month) + (row.stages.claim.amount ? " · Claim S$" + row.stages.claim.amount : ""), chip: monthLabel(row.month)}));
+    return items.filter(item => evidenceViewer.count(item.record)).length > 1 ?
+      evidenceViewer.collection("st-" + project.key, items, "查看本项目全部原始凭证") : "";
+  }
+
   function projectCard(project, summary, open) {
     const pending = summary.open.map(row => monthLabel(row.month));
     const next = summary.first ? monthLabel(summary.first[0].month) + " · " + summary.first[3].label : null;
@@ -112,7 +122,7 @@ const settlementView = (() => {
       project.months.map(monthRow).join("") +
       (shown ? "" : '<p class="hint st-empty">近三个月没有结算记录，更早月份已结清。</p>') +
       (hidden ? '<button type="button" class="st-more" data-st-more aria-expanded="false" data-count="' + hidden + '">' +
-        '查看全部历史月份（另 ' + hidden + ' 个月）</button>' : "") + '</div></details>';
+        '查看全部历史月份（另 ' + hidden + ' 个月）</button>' : "") + allFiles(project) + '</div></details>';
   }
 
   let listening = false;

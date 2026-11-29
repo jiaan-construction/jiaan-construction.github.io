@@ -1,6 +1,8 @@
 "use strict";
 
-// Shared original-evidence reader (GH-20261129-08; continuous reading GH-20261129-13).
+// Shared original-evidence reader (GH-20261129-08; continuous reading GH-20261129-13;
+// one entry for many records GH-20261129-15: evidenceViewer.collection(key, items) opens every file of several
+// business records in one scroll, in the order given — each file captioned with date · type · amount only).
 // Any module adds a button with evidenceViewer.button(recordId); records without linked files get nothing.
 // Data comes from the already decrypted bundle: demo.evidence = {files: {id: meta}, links: {recordId: [{file, label}]}}.
 // All files of a record are read as one continuous scroll, in business order. Each file is fetched from
@@ -14,6 +16,7 @@ const evidenceViewer = (() => {
   const ORDER = [/工卡/, /Claim/i, /付款证书|Payment.?Cert/i, /发票|Invoice/i, /回款|付款凭证|银行/];
   const rank = label => { const i = ORDER.findIndex(re => re.test(label)); return i < 0 ? 9 : i; };
   let dialog, state = null, pdfjs = null;
+  const sets = new Map();
 
   function entries(recordId) {
     const store = typeof demo === "object" && demo?.evidence;
@@ -30,6 +33,26 @@ const evidenceViewer = (() => {
       '<span class="evidence-open-icon" aria-hidden="true"></span>' + escText(text) +
       (list.length > 1 ? '<span class="evidence-open-count">' + list.length + ' 份</span>' :
         pages > 1 ? '<span class="evidence-open-count">' + pages + ' 页</span>' : "") + '</button>';
+  }
+
+  // items: [{record, caption, chip}] in reading order (callers pass time order). A file linked to several records
+  // is read once, at its first place. Records keep their own links; only the entry point is merged.
+  function setDocs(items) {
+    const seen = new Set(), docs = [];
+    for (const item of items) for (const entry of entries(item.record)) {
+      if (seen.has(entry.file)) continue;
+      seen.add(entry.file);
+      docs.push({entry, record: item.record, caption: item.caption, chip: item.chip, meta: demo.evidence.files[entry.file]});
+    }
+    return docs;
+  }
+
+  function collection(key, items, text = "查看原始凭证") {
+    const docs = setDocs(items);
+    sets.set(key, items);
+    if (!docs.length) return "";
+    return '<button type="button" class="evidence-open evidence-open-all" data-evidence-set="' + escText(key) + '">' +
+      '<span class="evidence-open-icon" aria-hidden="true"></span>' + escText(text + "（" + (docs.length === 1 && docs[0].meta.pages > 1 ? docs[0].meta.pages + " 页" : docs.length + " 份") + "）") + '</button>';
   }
 
   function build() {
@@ -79,22 +102,32 @@ const evidenceViewer = (() => {
   function open(recordId, trigger) {
     const list = entries(recordId);
     if (!list.length) return;
+    show(list.map(entry => ({entry, record: recordId, meta: demo.evidence.files[entry.file]})), trigger);
+  }
+
+  function openSet(key, trigger) {
+    const docs = setDocs(sets.get(key) || []);
+    if (docs.length) show(docs, trigger);
+  }
+
+  function show(docs, trigger) {
     if (!dialog) build();
     reset();
-    state = {recordId, docs: list.map(entry => ({entry, meta: demo.evidence.files[entry.file]})), zoom: 1,
-      scrollY: window.scrollY, trigger};
-    const many = list.length > 1;
-    dialog.querySelector("#evidence-viewer-title").textContent = many ? "原始凭证 · " + list.length + " 份" : list[0].label;
+    state = {docs, zoom: 1, scrollY: window.scrollY, trigger};
+    const many = docs.length > 1;
+    const head = doc => doc.caption ? doc.caption + " · " + doc.entry.label : doc.entry.label;
+    dialog.querySelector("#evidence-viewer-title").textContent = many ? "原始凭证 · " + docs.length + " 份" : head(docs[0]);
     const nav = dialog.querySelector("#ev-files");
     nav.hidden = !many;
-    nav.innerHTML = list.map((entry, index) => '<button type="button" data-ev="file" data-index="' + index + '">' +
-      String(index + 1).padStart(2, "0") + " · " + escText(entry.label) + '</button>').join("");
+    nav.innerHTML = docs.map((doc, index) => '<button type="button" data-ev="file" data-index="' + index + '">' +
+      String(index + 1).padStart(2, "0") + " · " + escText(doc.chip || doc.entry.label) + '</button>').join("");
     const stage = dialog.querySelector("#ev-stage");
     stage.style.setProperty("--ev-zoom", 1);
     stage.innerHTML = state.docs.map((doc, index) =>
       '<section class="ev-doc" id="ev-doc-' + index + '" data-index="' + index + '" data-file="' + escText(doc.entry.file) + '" data-state="waiting">' +
       (many ? '<header class="ev-doc-head"><span>' + String(index + 1).padStart(2, "0") + '</span><b>' +
-        escText(doc.entry.label) + '</b></header>' : "") +
+        escText(doc.caption || doc.entry.label) + '</b>' + (doc.caption ? '<small>' + escText(doc.entry.label) + '</small>' : "") +
+        '</header>' : "") +
       '<div class="ev-doc-body"><p class="ev-status">正在解密原件…</p></div>' +
       '<details class="ev-doc-meta"><summary>来源与校验</summary><dl></dl></details></section>').join("");
     if (!dialog.open) dialog.showModal();
@@ -130,7 +163,7 @@ const evidenceViewer = (() => {
   function metaRows(section, doc, verified) {
     const {meta, entry} = doc;
     const rows = [["凭证类型", entry.label], ["原件名称", meta.name], ["来源路径", meta.source],
-      ["业务记录", state.recordId], ["文件大小", (meta.size / 1048576).toFixed(2) + " MB" + (meta.pages ? " · " + meta.pages + " 页" : "")],
+      ["业务记录", doc.record], ["文件大小", (meta.size / 1048576).toFixed(2) + " MB" + (meta.pages ? " · " + meta.pages + " 页" : "")],
       ["SHA-256", meta.sha256], ["校验", verified ? "已解密，与本地原件 SHA-256 一致" : "未通过"]];
     section.querySelector("dl").innerHTML = rows.map(([label, value]) =>
       '<div><dt>' + escText(label) + '</dt><dd>' + escText(value) + '</dd></div>').join("");
@@ -220,7 +253,7 @@ const evidenceViewer = (() => {
     const total = doc?.pdf?.numPages || 1;
     const many = state.docs.length > 1;
     dialog.querySelector("#ev-hint").textContent = (many ? "文件 " + (docIndex + 1) + "/" + state.docs.length + " · " : "") +
-      (total > 1 && page ? "第 " + page.dataset.page + "/" + total + " 页" : many ? doc.entry.label : "");
+      (total > 1 && page ? "第 " + page.dataset.page + "/" + total + " 页" : many ? doc.chip || doc.entry.label : "");
     dialog.querySelectorAll("#ev-files button").forEach((item, i) => item.setAttribute("aria-current", String(i === docIndex)));
   }
 
@@ -238,12 +271,14 @@ const evidenceViewer = (() => {
   }
 
   document.addEventListener("click", event => {
-    const trigger = event.target.closest("[data-evidence-record]");
+    const trigger = event.target.closest("[data-evidence-record], [data-evidence-set]");
     if (!trigger) return;
     event.preventDefault();
     event.stopPropagation();
-    open(trigger.dataset.evidenceRecord, trigger);
+    if (trigger.dataset.evidenceSet) openSet(trigger.dataset.evidenceSet, trigger);
+    else open(trigger.dataset.evidenceRecord, trigger);
   });
 
-  return {button, open, count: recordId => entries(recordId).length};
+  return {button, collection, open, openSet, count: recordId => entries(recordId).length,
+    countSet: items => setDocs(items).length};
 })();

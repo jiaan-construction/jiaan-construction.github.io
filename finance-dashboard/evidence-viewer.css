@@ -77,3 +77,8 @@ dialog.evidence-viewer[open] { display: flex; }
   .ev-doc-meta dl { grid-template-columns: 1fr; }
   .ev-doc-meta dt { margin-top: 4px; }
 }
+
+/* GH-20261129-15: one entry for all originals of a person / month / project; file captions = date · type · amount */
+.evidence-open-all { margin: 10px 0 0; }
+.ev-doc-head b { font-variant-numeric: tabular-nums; }
+.ev-doc-head small { color: var(--muted); font-size: 11px; }

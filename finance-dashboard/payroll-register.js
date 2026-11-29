@@ -52,15 +52,22 @@ const payrollRegister = (() => {
     }).join("");
   }
 
+  // GH-20261129-15: originals open from one entry per person (all of that month's payslips in one scroll) and one
+  // entry per month; each payslip keeps its own evidence link.
+  const hasOriginal = row => typeof evidenceViewer === "object" && evidenceViewer.count(row.id) > 0;
+  const slipItem = row => ({record: row.id, caption: monthTitle(row.month) + " · 发薪单" +
+    (row.period && row.period !== "1–31" ? "（" + row.period + "）" : "") + " · 扣后应付 " + moneyText(row.net),
+    chip: row.workerName || row.id});
+
   function statement(row) {
-    const original = typeof evidenceViewer === "object" ? evidenceViewer.button(row.id, "查看原始发薪单") : "";
+    const original = hasOriginal(row);
     const lines = row.items.map(item => '<li><span>' + esc(shortLabel(item.label)) +
       (!original && item.basis ? '<small>' + esc(item.basis) + '</small>' : "") + '</span><strong>' +
       esc(moneyText(item.amount)) + '</strong></li>').join("");
     return '<div class="payroll-statement"><h3>' + esc(monthTitle(row.month)) +
       (row.period && row.period !== "1–31" ? '<small>' + esc(row.period) + '</small>' : "") + '</h3>' + alerts(row) +
       '<ul class="payroll-lines">' + lines + '<li class="payroll-net"><span>扣后应付</span><strong>' + esc(moneyText(row.net)) + '</strong></li></ul>' +
-      original + (!original ? '<p class="hint">没有原始发薪单，上方保留计算依据。</p>' : "") +
+      (!original ? '<p class="hint">没有原始发薪单，上方保留计算依据。</p>' : "") +
       '<details class="payroll-source"><summary>付款记录与核验详情</summary>' +
       (row.parts.length ? '<ul class="payroll-lines payroll-payments">' + paymentList(row.parts) + '</ul>' : '<p class="hint">原单无可确认付款记录。</p>') +
       '<dl class="payroll-meta"><div><dt>已核实发</dt><dd>' + esc(moneyText(row.paid)) + '</dd></div>' +
@@ -78,7 +85,9 @@ const payrollRegister = (() => {
       ["gross","paid","due"].map((field,index)=>'<span><small>'+["应发","已发","余额"][index]+'</small><strong>'+
         esc(moneyText(person.totals[field].amount))+'</strong>'+(person.totals[field].partial&&person.totals[field].amount!=null?'<small>已核小计</small>':'')+'</span>').join("")+
       '</span><span class="payroll-row-status">'+badge(person.status,tone)+'<span class="advance-chevron" aria-hidden="true">›</span></span></summary>'+
-      '<div class="advance-inline">'+person.slips.map(statement).join("")+'</div></details>';
+      '<div class="advance-inline">'+person.slips.map(statement).join("")+
+      (typeof evidenceViewer === "object" ? evidenceViewer.collection("pay-"+person.key, person.slips.map(row=>({...slipItem(row),
+        chip: monthTitle(row.month) + (row.period && row.period !== "1–31" ? " " + row.period : "")})), "查看原始发薪单") : "")+'</div></details>';
   }
 
   function render(data, filters) {
@@ -101,7 +110,9 @@ const payrollRegister = (() => {
       '<p>'+(coverage ? esc("覆盖 "+selected.length+" 份发薪单、"+people.length+" 位人员。"+
         (coverage.accepted ? coverage.accepted+" 份原标草算，由用户确认；已发金额只计有金额依据的付款。" : "")+
         (coverage.excluded ? coverage.excluded+" 份草算未计入。" : "")) : "暂无工资来源。")+'</p></section>'+
-      (people.length?'<div class="advance-table payroll-table">'+people.map(personRow).join("")+'</div>':
+      (people.length?'<div class="advance-table payroll-table">'+people.map(personRow).join("")+'</div>'+
+        (typeof evidenceViewer === "object" ? evidenceViewer.collection("pay-month-"+month, people.flatMap(person=>person.slips.map(row=>({
+          ...slipItem(row), caption: person.display + " · " + slipItem(row).caption, chip: person.display}))), "查看本月全部原始发薪单") : ""):
         '<div class="empty">该月暂无正式发薪单。</div>')+'</section>';
     content.querySelector("select").addEventListener("change",event=>{
       location.hash=url("payroll",{month:event.target.value});
