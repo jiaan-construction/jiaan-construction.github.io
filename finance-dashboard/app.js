@@ -449,6 +449,10 @@ function render() {
     advanceLedger.render(demo, pageState.filters);
     return;
   }
+  if (page === "payroll" && typeof payrollRegister !== "undefined") {
+    payrollRegister.render(demo, pageState.filters);
+    return;
+  }
   if (page === "home") {
     content.innerHTML = dashboard();
     content.querySelectorAll("form").forEach(form => form.addEventListener("change", event => {

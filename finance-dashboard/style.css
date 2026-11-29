@@ -306,6 +306,34 @@ dialog ul { padding-left: 1.25em; margin-bottom: 0; }
   [data-layout="compact"][data-visible-modules="advances"] main { padding-bottom:24px; }
 }
 
+.payroll-month { margin-bottom:10px; display:flex; align-items:center; font-size:13px; }
+.payroll-month select { margin-left:7px; min-height:32px; padding:2px 7px; border:1px solid var(--line); border-radius:5px; background:#fff; }
+.payroll-overview { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.payroll-row { display:grid; grid-template-columns:minmax(165px,1.4fr) minmax(295px,2fr) 96px; gap:12px; align-items:center; min-height:60px; padding:8px 12px; list-style:none; cursor:pointer; }
+.payroll-row::-webkit-details-marker { display:none; }
+.payroll-row:hover,.payroll-entry[open] .payroll-row { background:#fcfaf8; }
+.payroll-figures { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; font-variant-numeric:tabular-nums; }
+.payroll-figures strong { font-size:13px; }
+.payroll-figures small { display:block; font-size:11px; color:var(--muted); }
+.payroll-row-status { display:flex; justify-content:end; align-items:center; gap:7px; }
+.payroll-statement + .payroll-statement { margin-top:14px; border-top:1px solid var(--line); padding-top:11px; }
+.payroll-statement h3 { font-size:15px; }
+.payroll-statement h4 { margin:8px 0 3px; font-size:12px; }
+.payroll-lines { margin:0; padding:0; list-style:none; }
+.payroll-lines > li:not(.payroll-payment) { display:flex; justify-content:space-between; gap:9px; padding:4px 0; border-bottom:1px solid var(--line); }
+.payroll-lines small { display:block; color:var(--muted); }
+.payroll-source { margin-top:8px; font-size:12px; overflow-wrap:anywhere; }
+.payroll-source summary { cursor:pointer; }
+@media(max-width:850px) {
+  .payroll-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; min-height:70px; }
+  .payroll-figures { grid-column:1/-1; grid-row:2; }
+  .payroll-row-status { grid-column:2; grid-row:1; }
+}
+@media(max-width:480px) {
+  .payroll-overview { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .payroll-overview strong { font-size:18px; }
+}
+
 [hidden] { display:none !important; }
 .dashboard-lock { max-width:445px; margin:clamp(24px,12vh,120px) auto 24px; padding:22px; border:1px solid #e8e2dc; background:#fff; border-radius:12px; width:min(445px,calc(100% - 28px)); }
 .dashboard-lock h1 { margin:12px 0; font-size:clamp(24px,6vw,36px); }
