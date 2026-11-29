@@ -104,9 +104,9 @@ const finance = (() => {
     const text = (query.q ?? "").trim().toLocaleLowerCase();
     return rows.filter(row => {
       const person = data.people[row.worker] ?? [];
-      if (text && ![...person,row.site,row.client,row.id,row.invoiceId].filter(Boolean)
+      if (text && ![...person,row.worker,row.payerName,row.project,row.site,row.client,row.id,row.invoiceId,row.number].filter(Boolean)
         .join(" ").toLocaleLowerCase().includes(text)) return false;
-      if (!matches("site",row.site) || !matches("client",row.client)) return false;
+      if (!matches("site",row.site) || !matches("client",row.client) || !matches("project",row.project)) return false;
       switch (dataKey) {
         case "advances":
           return matches("status",row.kind) && (query.status !== "open" || row.confirmed === true) && matches("month",monthKey(row.date)) &&

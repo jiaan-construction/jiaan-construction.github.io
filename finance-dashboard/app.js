@@ -44,11 +44,13 @@ function toneFor(label) {
 
 function url(page, parameters = {}) {
   const values = new URLSearchParams(Object.entries(parameters).filter(([, value]) => value));
-  return "#" + page + (values.toString() ? "?" + values.toString() : "");
+  const route = page + (values.toString() ? "?" + values.toString() : "");
+  return "#" + (typeof dashboardFragment === "function" ? dashboardFragment(route) : route);
 }
 
 function where() {
-  const [key, query] = location.hash.slice(1).split("?");
+  const fragment = location.hash.slice(1);
+  const [key, query] = (typeof dashboardRoute === "function" ? dashboardRoute(fragment) : fragment).split("?");
   return { page: Object.hasOwn(modules, key) ? key : "home", filters: Object.fromEntries(new URLSearchParams(query)) };
 }
 
@@ -61,6 +63,13 @@ function proof(id, reference) {
   if (!id) return "";
   return '<p class="proof">记录编号 <b>' + esc(id) + '</b> <button type="button" class="evidence-link" data-record="' + esc(id) +
     '" data-reference="' + esc(reference ?? id) + '">查看证据</button></p>';
+}
+
+function projectLinks(project, destinations) {
+  if (!project) return "";
+  return '<p class="proof">' + destinations.map(destination =>
+    '<a class="record-ref" href="' + esc(url(destination, {project})) + '">' +
+    esc(modules[destination][0]) + '</a>').join(" · ") + "</p>";
 }
 
 function nameOf(id, fallback) {
@@ -225,10 +234,10 @@ function advances() {
       return n ? badge(value + " " + n + " 笔", toneFor(value)) : "";
     }).join("");
     const body = items.map(r =>
-      '<article class="entry" id="' + esc(r.id) + '"><div class="entry-head"><strong>' + esc(r.site) + "</strong>" + badge(r.kind === "pending" && r.confirmed === false ? "疑似预支" : statusNames[r.kind], toneFor(statusNames[r.kind])) + "</div>" +
-      info([["登记日期", r.date], ["款项分类", r.confirmed === true ? "已确认预支" : "疑似预支"], ["预支金额", money(r.amount)], ["付款核证", r.payment], ["工资扣回月份", r.month ?? (r.kind === "exempt" ? "不适用" : "待核")],
+      '<article class="entry" id="' + esc(r.id) + '"><div class="entry-head"><strong>' + esc(r.site) + "</strong>" + badge(r.classification ?? (r.kind === "pending" && r.confirmed === false ? "疑似预支" : statusNames[r.kind]), toneFor(statusNames[r.kind])) + "</div>" +
+      info([["登记日期", r.date], ["实际付款日", dateText(r.paidAt)], ["员工编号", r.worker], ["款项分类", r.classification ?? (r.confirmed === true ? "已确认预支" : "疑似预支")], ["登记金额", money(r.amount)], ["付款核证", r.payment], ["工资扣回月份", r.month ?? (r.kind === "exempt" ? "不适用" : "待核")], ["扣回核验", r.deductionStatus],
         ["已扣回金额", r.kind === "exempt" ? "不适用" : money(r.deducted)], ["尚未扣回金额", r.kind === "exempt" ? "不适用" : money(r.open)], ["待核事项", r.note]]) +
-      proof(r.id, r.ref) + "</article>").join("");
+      proof(r.id, r.ref) + projectLinks(r.project, ["claims","invoices"]) + "</article>").join("");
     return card({ id:worker ? "worker-" + worker : "unassigned-" + items[0].id, title:nameOf(worker,items[0].payerName), side:counts, body:(worker ? summary : "") + body, open:items.some(r => r.id === effective("detail")) });
   };
   const results = workers.map(([worker,items])=>renderGroup(worker,items))
@@ -327,6 +336,7 @@ function stageBadge(step) {
 }
 
 function claimTags(row) {
+  if (row.candidate) return badge("12 月初待核", "amber");
   return claimFilters.filter(([key])=>finance.claimMatches(row,key)).map(([,label])=>badge(label,toneFor(label))).join("") || badge("阶段待核");
 }
 
@@ -344,13 +354,14 @@ function claims() {
         const step = r.stages?.[key];
         return '<li><span>'+esc(label)+'</span>'+stageBadge(step)+(step?.date ? '<small>'+esc(step.date)+'</small>' : "")+
           (step?.ref ? proof(r.id,step.ref) : "")+'</li>';
-      }).join("")+'</ol>'+info([["来源所列金额",money(r.amount)],["待处理事项",r.note]])+proof(r.id,r.ref)+"</article>").join("");
+      }).join("")+'</ol>'+info([["Claim 编号",r.number],["项目编号",r.project],["来源所列金额",money(r.amount)],["待处理事项",r.note]])+proof(r.id,r.ref)+projectLinks(r.project,["advances","invoices"])+"</article>").join("");
     return card({id:"claim-site-"+site,title:"<strong>"+esc(site)+"</strong><small>"+esc(ordered[0].client)+"</small>",
       side:'<b class="card-amount">'+new Set(items.map(r=>r.month)).size+" 个施工月 · "+items.length+" 笔</b>",
       body,open:items.some(r=>r.id===effective("detail"))});
   });
   const showMatrix = rows.length && results.length;
-  const report = summaryLine(results.length,"个工地 · "+rows.length+" 笔 Claim");
+  const candidates = rows.filter(row=>row.candidate).length;
+  const report = summaryLine(results.length,"个工地 · "+(rows.length-candidates)+" 条本期记录"+(candidates ? " · "+candidates+" 个待核项目" : ""));
   return { heading:heading("claims","按工地和施工月份查看结算，七个阶段各自显示核验依据。"), toolbarHTML,
     results:report+(showMatrix ? claimMatrix(rows) : "")+(results.join("")||emptyState()) };
 }
@@ -403,9 +414,9 @@ function invoices() {
         .filter(a=>a.invoiceId===r.id).map(a=>({id:receipt.id,date:receipt.date,amount:a.amount})) : []);
       return card({id:r.id,title:"<strong>"+esc(r.id)+"</strong><small>"+esc(r.client+" · "+(r.site ?? "工地待核"))+"</small>",
         side:badge(aging.days>0?"逾期":r.status,toneFor(aging.days>0?"逾期":r.status))+'<b class="card-amount">'+esc(money(r.open))+" 未收</b>",
-        body:info([["施工月",r.month],["开票日",dateText(r.date)],["票面金额",money(r.amount)],["到期日",dateText(r.due)],
+        body:info([["施工月",r.month],["项目编号",r.project],["QB 来源日期",dateText(r.snapshotDay)],["开票日",dateText(r.date)],["票面金额",money(r.amount)],["到期日",dateText(r.due)],
           ["账面已收",money(r.bookPaid)],["账面未收",money(r.open)],["账龄",aging.band],
-          ["逾期天数",aging.days==null?"待核或不适用":aging.days+" 天"]])+proof(r.id)+
+          ["逾期天数",aging.days==null?"待核或不适用":aging.days+" 天"]])+proof(r.id,r.ref)+projectLinks(r.project,["advances","claims"])+
           '<h3 class="subheading">银行回款分配</h3>'+
           (related.map(a=>'<div class="receipt"><span>'+esc(dateText(a.date))+"</span><strong>"+esc(money(a.amount))+
             '</strong><a class="record-ref" href="'+esc(url("invoices",{view:"receipts",detail:a.id}))+'">'+esc(a.id)+"</a></div>").join("") ||
@@ -468,7 +479,7 @@ function render() {
   else window.scrollTo(0,0);
 }
 
-content.addEventListener("click", event => {
+content.addEventListener("click", async event => {
   const button = event.target.closest("[data-record]");
   if (!button) return;
   const {record,reference} = button.dataset;
@@ -477,6 +488,13 @@ content.addEventListener("click", event => {
     info([["记录编号",record],["证据引用",reference]]) +
     '<p class="hint">' + (demo.real ? "原件由财务在内部系统核对。" : "正式版每次打开均检查当前账户的记录范围和凭证权限。") + '</p>';
   document.querySelector("#evidence").showModal();
+  if (typeof lookupEvidence === "function") {
+    const details = await lookupEvidence(record);
+    if (details && button.isConnected && document.querySelector("#evidence").open) {
+      document.querySelector("#evidence-body").innerHTML =
+        info([["记录编号",record],["证据引用",reference],...details]);
+    }
+  }
 });
 
 window.addEventListener("hashchange", render);
