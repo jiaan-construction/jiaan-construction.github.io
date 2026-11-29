@@ -1,28 +1,35 @@
 "use strict";
 
-// Shared original-evidence viewer (GH-20261129-08).
+// Shared original-evidence reader (GH-20261129-08; continuous reading GH-20261129-13).
 // Any module adds a button with evidenceViewer.button(recordId); records without linked files get nothing.
 // Data comes from the already decrypted bundle: demo.evidence = {files: {id: meta}, links: {recordId: [{file, label}]}}.
-// Each file is fetched from evidence/<id>.bin, decrypted with its own AES-GCM key, checked against the original
-// SHA-256 and shown in place (image with zoom, PDF.js pages). Nothing is offered for download.
+// All files of a record are read as one continuous scroll, in business order. Each file is fetched from
+// evidence/<id>.bin when it comes near the screen, decrypted with its own AES-GCM key and checked against the
+// original SHA-256; PDF pages render only when they come near the screen. Nothing is offered for download.
 const evidenceViewer = (() => {
   const escText = value => String(value ?? "").replace(/[&<>"']/g, ch =>
     ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[ch]);
   const PDFJS = "./vendor/pdfjs/pdf.min.mjs";
+  // Business order: timecards → Claim → payment certificate → invoice → payment evidence. Unknown labels keep their order.
+  const ORDER = [/工卡/, /Claim/i, /付款证书|Payment.?Cert/i, /发票|Invoice/i, /回款|付款凭证|银行/];
+  const rank = label => { const i = ORDER.findIndex(re => re.test(label)); return i < 0 ? 9 : i; };
   let dialog, state = null, pdfjs = null;
 
   function entries(recordId) {
     const store = typeof demo === "object" && demo?.evidence;
     if (!store || !store.links || !store.files) return [];
-    return (store.links[recordId] || []).filter(entry => store.files[entry.file]);
+    return (store.links[recordId] || []).filter(entry => store.files[entry.file])
+      .map((entry, i) => ({...entry, i})).sort((a, b) => rank(a.label) - rank(b.label) || a.i - b.i);
   }
 
   function button(recordId, text = "查看原始凭证") {
-    const count = entries(recordId).length;
-    if (!count) return "";
+    const list = entries(recordId);
+    if (!list.length) return "";
+    const pages = list.length === 1 ? demo.evidence.files[list[0].file].pages : null;
     return '<button type="button" class="evidence-open" data-evidence-record="' + escText(recordId) + '">' +
       '<span class="evidence-open-icon" aria-hidden="true"></span>' + escText(text) +
-      (count > 1 ? '<span class="evidence-open-count">' + count + '</span>' : "") + '</button>';
+      (list.length > 1 ? '<span class="evidence-open-count">' + list.length + ' 份</span>' :
+        pages > 1 ? '<span class="evidence-open-count">' + pages + ' 页</span>' : "") + '</button>';
   }
 
   function build() {
@@ -30,69 +37,80 @@ const evidenceViewer = (() => {
     dialog.className = "evidence-viewer";
     dialog.setAttribute("aria-labelledby", "evidence-viewer-title");
     dialog.innerHTML =
-      '<header class="ev-head"><div class="ev-title"><h2 id="evidence-viewer-title">原始凭证</h2>' +
-      '<p class="ev-sub" id="ev-sub"></p></div>' +
-      '<button type="button" class="ev-close" data-ev="close" aria-label="关闭预览">×</button></header>' +
-      '<nav class="ev-files" id="ev-files" aria-label="凭证文件"></nav>' +
+      '<header class="ev-head"><h2 id="evidence-viewer-title">原始凭证</h2>' +
+      '<div class="ev-zoom" aria-label="缩放"><button type="button" data-ev="out" aria-label="缩小">−</button>' +
+      '<button type="button" data-ev="in" aria-label="放大">+</button></div>' +
+      '<button type="button" class="ev-close" data-ev="close" aria-label="关闭">×</button></header>' +
+      '<nav class="ev-files" id="ev-files" aria-label="文件目录"></nav>' +
       '<div class="ev-stage" id="ev-stage" tabindex="0"></div>' +
-      '<div class="ev-bar">' +
-      '<div class="ev-group" id="ev-pages" hidden><button type="button" data-ev="prev" aria-label="上一页">‹</button>' +
-      '<span id="ev-page" aria-live="polite"></span><button type="button" data-ev="next" aria-label="下一页">›</button></div>' +
-      '<div class="ev-group"><button type="button" data-ev="out" aria-label="缩小">−</button>' +
-      '<button type="button" data-ev="fit" id="ev-zoom" aria-label="适应宽度">100%</button>' +
-      '<button type="button" data-ev="in" aria-label="放大">+</button></div></div>' +
-      '<details class="ev-meta"><summary>来源与校验</summary><dl id="ev-meta"></dl></details>';
+      '<p class="ev-hint" id="ev-hint" aria-live="polite"></p>';
     document.body.append(dialog);
     dialog.addEventListener("click", event => {
       const action = event.target.closest("[data-ev]")?.dataset.ev;
       if (event.target === dialog) return dialog.close();
-      if (!action) return;
       if (action === "close") dialog.close();
-      else if (action === "prev") page(-1);
-      else if (action === "next") page(1);
-      else if (action === "in") zoom(state.scale * 1.25);
-      else if (action === "out") zoom(state.scale / 1.25);
-      else if (action === "fit") zoom(1);
-      else if (action === "file") show(Number(event.target.closest("[data-index]").dataset.index));
+      else if (action === "in") zoom(state.zoom * 1.25);
+      else if (action === "out") zoom(state.zoom / 1.25);
+      else if (action === "file") locate(Number(event.target.closest("[data-index]").dataset.index));
     });
     dialog.addEventListener("keydown", event => {
       if (!state || event.target.closest("button, summary")) return;
-      if (event.key === "ArrowRight" || event.key === "PageDown") page(1);
-      else if (event.key === "ArrowLeft" || event.key === "PageUp") page(-1);
-      else if (event.key === "+" || event.key === "=") zoom(state.scale * 1.25);
-      else if (event.key === "-") zoom(state.scale / 1.25);
+      if (event.key === "+" || event.key === "=") zoom(state.zoom * 1.25);
+      else if (event.key === "-") zoom(state.zoom / 1.25);
       else return;
       event.preventDefault();
     });
-    dialog.querySelector("#ev-stage").addEventListener("dblclick", () => zoom(state.scale > 1 ? 1 : 2));
-    dialog.addEventListener("close", reset);
+    dialog.querySelector("#ev-stage").addEventListener("scroll", () => requestAnimationFrame(hint), {passive: true});
+    // The close event arrives asynchronously; if another record was opened meanwhile, keep it.
+    dialog.addEventListener("close", () => { if (!dialog.open) reset(); });
   }
 
   function reset() {
     if (!state) return;
-    state.token++;
-    state.pdf?.destroy();
-    if (state.url) URL.revokeObjectURL(state.url);
+    const {scrollY, trigger} = state;
+    state.observer?.disconnect();
+    state.docs.forEach(doc => { doc.pdf?.destroy(); if (doc.url) URL.revokeObjectURL(doc.url); });
     state = null;
     dialog.querySelector("#ev-stage").textContent = "";
-    dialog.querySelector("#ev-meta").textContent = "";
+    window.scrollTo(0, scrollY);
+    if (trigger?.isConnected) trigger.focus({preventScroll: true});
   }
 
-  function open(recordId) {
+  function open(recordId, trigger) {
     const list = entries(recordId);
     if (!list.length) return;
     if (!dialog) build();
     reset();
-    state = {recordId, list, index: 0, token: 0, scale: 1, page: 1, pages: 0, pdf: null, url: null};
-    dialog.querySelector("#evidence-viewer-title").textContent = "原始凭证";
-    dialog.querySelector("#ev-sub").textContent = "记录 " + recordId;
-    const files = dialog.querySelector("#ev-files");
-    files.hidden = list.length < 2;
-    files.innerHTML = list.map((entry, index) =>
-      '<button type="button" data-ev="file" data-index="' + index + '">' + (index + 1) + ". " +
-      escText(entry.label) + '</button>').join("");
+    state = {recordId, docs: list.map(entry => ({entry, meta: demo.evidence.files[entry.file]})), zoom: 1,
+      scrollY: window.scrollY, trigger};
+    const many = list.length > 1;
+    dialog.querySelector("#evidence-viewer-title").textContent = many ? "原始凭证 · " + list.length + " 份" : list[0].label;
+    const nav = dialog.querySelector("#ev-files");
+    nav.hidden = !many;
+    nav.innerHTML = list.map((entry, index) => '<button type="button" data-ev="file" data-index="' + index + '">' +
+      String(index + 1).padStart(2, "0") + " · " + escText(entry.label) + '</button>').join("");
+    const stage = dialog.querySelector("#ev-stage");
+    stage.style.setProperty("--ev-zoom", 1);
+    stage.innerHTML = state.docs.map((doc, index) =>
+      '<section class="ev-doc" id="ev-doc-' + index + '" data-index="' + index + '" data-file="' + escText(doc.entry.file) + '" data-state="waiting">' +
+      (many ? '<header class="ev-doc-head"><span>' + String(index + 1).padStart(2, "0") + '</span><b>' +
+        escText(doc.entry.label) + '</b></header>' : "") +
+      '<div class="ev-doc-body"><p class="ev-status">正在解密原件…</p></div>' +
+      '<details class="ev-doc-meta"><summary>来源与校验</summary><dl></dl></details></section>').join("");
     if (!dialog.open) dialog.showModal();
-    show(0);
+    stage.scrollTop = 0;
+    state.observer = new IntersectionObserver(seen, {root: stage, rootMargin: "900px 0px"});
+    stage.querySelectorAll(".ev-doc").forEach(section => state.observer.observe(section));
+    hint();
+  }
+
+  function seen(items) {
+    for (const item of items) {
+      if (!item.isIntersecting || !state) continue;
+      const el = item.target;
+      if (el.classList.contains("ev-doc") && el.dataset.state === "waiting") load(Number(el.dataset.index));
+      else if (el.classList.contains("ev-page") && !el.dataset.done) renderPage(el);
+    }
   }
 
   const bytes = text => Uint8Array.from(atob(text), ch => ch.charCodeAt(0));
@@ -109,95 +127,114 @@ const evidenceViewer = (() => {
     return plain;
   }
 
-  function metaRows(meta, entry, verified) {
+  function metaRows(section, doc, verified) {
+    const {meta, entry} = doc;
     const rows = [["凭证类型", entry.label], ["原件名称", meta.name], ["来源路径", meta.source],
-      ["业务记录", state.recordId], ["文件大小", (meta.size / 1048576).toFixed(2) + " MB"],
+      ["业务记录", state.recordId], ["文件大小", (meta.size / 1048576).toFixed(2) + " MB" + (meta.pages ? " · " + meta.pages + " 页" : "")],
       ["SHA-256", meta.sha256], ["校验", verified ? "已解密，与本地原件 SHA-256 一致" : "未通过"]];
-    dialog.querySelector("#ev-meta").innerHTML = rows.map(([label, value]) =>
+    section.querySelector("dl").innerHTML = rows.map(([label, value]) =>
       '<div><dt>' + escText(label) + '</dt><dd>' + escText(value) + '</dd></div>').join("");
   }
 
-  async function show(index) {
-    const entry = state.list[index];
-    const meta = demo.evidence.files[entry.file];
-    const token = ++state.token;
-    state.pdf?.destroy();
-    if (state.url) URL.revokeObjectURL(state.url);
-    Object.assign(state, {index, scale: 1, page: 1, pages: 0, pdf: null, url: null, kind: null});
-    dialog.querySelectorAll("#ev-files button").forEach((item, i) => item.setAttribute("aria-current", String(i === index)));
-    dialog.querySelector("#evidence-viewer-title").textContent = entry.label;
-    dialog.querySelector("#ev-sub").textContent = meta.name;
-    dialog.querySelector("#ev-pages").hidden = true;
-    const stage = dialog.querySelector("#ev-stage");
-    stage.innerHTML = '<p class="ev-status">正在解密原件…</p>';
-    metaRows(meta, entry, false);
+  async function load(index) {
+    const current = state;
+    const doc = current.docs[index];
+    const section = dialog.querySelector("#ev-doc-" + index);
+    const body = section.querySelector(".ev-doc-body");
+    section.dataset.state = "loading";
     try {
-      const plain = await decrypt(entry.file, meta);
-      if (token !== state?.token) return;
-      metaRows(meta, entry, true);
-      if (meta.mime === "application/pdf") {
+      const plain = await decrypt(doc.entry.file, doc.meta);
+      if (current !== state) return;
+      metaRows(section, doc, true);
+      if (doc.meta.mime === "application/pdf") {
         pdfjs ??= await import(PDFJS);
         pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.mjs";
         const pdf = await pdfjs.getDocument({data: new Uint8Array(plain), isEvalSupported: false,
           standardFontDataUrl: "vendor/pdfjs/standard_fonts/", enableXfa: false}).promise;
-        if (token !== state?.token) return pdf.destroy();
-        Object.assign(state, {kind: "pdf", pdf, pages: pdf.numPages});
-        dialog.querySelector("#ev-pages").hidden = pdf.numPages < 2;
-        stage.innerHTML = '<canvas class="ev-canvas" aria-label="' + escText(meta.name) + '"></canvas>';
-        await renderPage();
+        if (current !== state) return pdf.destroy();
+        doc.pdf = pdf;
+        const first = (await pdf.getPage(1)).getViewport({scale: 1});
+        body.innerHTML = Array.from({length: pdf.numPages}, (_, i) =>
+          '<div class="ev-page" data-doc="' + index + '" data-page="' + (i + 1) + '"><canvas aria-label="' +
+          escText(doc.meta.name + " 第 " + (i + 1) + " 页") + '"></canvas></div>').join("");
+        // Size placeholders through the CSSOM (inline style attributes are blocked by the page's CSP).
+        body.querySelectorAll(".ev-page").forEach(page => {
+          page.style.aspectRatio = first.width + " / " + first.height;
+          current.observer.observe(page);
+        });
       } else {
-        state.kind = "image";
-        state.url = URL.createObjectURL(new Blob([plain], {type: meta.mime}));
-        stage.innerHTML = '<img class="ev-image" alt="' + escText(meta.name) + '">';
-        const image = stage.querySelector("img");
-        image.src = state.url;
+        doc.url = URL.createObjectURL(new Blob([plain], {type: doc.meta.mime}));
+        body.innerHTML = '<div class="ev-page ev-image-page" data-doc="' + index + '" data-page="1" data-done="1">' +
+          '<img class="ev-image" alt="' + escText(doc.meta.name) + '"></div>';
+        const image = body.querySelector("img");
+        image.src = doc.url;
         image.draggable = false;
-        zoom(1);
       }
+      section.dataset.state = "ok";
+      hint();
     } catch (error) {
-      if (token !== state?.token) return;
-      stage.innerHTML = '<p class="ev-status ev-error">' + (String(error?.message) === "hash"
+      if (current !== state) return;
+      metaRows(section, doc, false);
+      section.dataset.state = "error";
+      body.innerHTML = '<p class="ev-status ev-error">' + (String(error?.message) === "hash"
         ? "解密结果与原件校验值不一致，已停止显示。" : "无法打开该凭证，请检查网络或重新解锁后再试。") + '</p>';
     }
   }
 
-  async function renderPage() {
-    const {pdf, token} = state;
-    const pageObject = await pdf.getPage(state.page);
-    if (token !== state?.token) return;
-    const stage = dialog.querySelector("#ev-stage");
-    const canvas = stage.querySelector("canvas");
+  async function renderPage(holder) {
+    const current = state;
+    const doc = current.docs[Number(holder.dataset.doc)];
+    if (!doc?.pdf) return;
+    holder.dataset.done = "1";
+    let pageObject;
+    try { pageObject = await doc.pdf.getPage(Number(holder.dataset.page)); } catch { return; }   // reader closed meanwhile
+    if (current !== state) return;
     const base = pageObject.getViewport({scale: 1});
-    const width = Math.max(240, stage.clientWidth - 24) * state.scale;
-    const ratio = Math.min(window.devicePixelRatio || 1, 3);
-    const viewport = pageObject.getViewport({scale: width / base.width * ratio});
-    if (viewport.width * viewport.height > 36e6) return;   // keep canvas within mobile memory limits
-    state.render?.cancel();
+    holder.style.aspectRatio = base.width + " / " + base.height;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.max(240, holder.clientWidth) * ratio;
+    const viewport = pageObject.getViewport({scale: width / base.width});
+    if (viewport.width * viewport.height > 24e6) return;   // keep canvases within mobile memory limits
+    const canvas = holder.querySelector("canvas");
     canvas.width = Math.floor(viewport.width);
     canvas.height = Math.floor(viewport.height);
-    canvas.style.width = Math.floor(viewport.width / ratio) + "px";
-    state.render = pageObject.render({canvas, canvasContext: canvas.getContext("2d"), viewport});
-    try { await state.render.promise; } catch { return; }
-    dialog.querySelector("#ev-page").textContent = state.page + " / " + state.pages;
+    try { await pageObject.render({canvas, canvasContext: canvas.getContext("2d"), viewport}).promise; } catch { return; }
+    holder.dataset.rendered = "1";
   }
 
-  function page(step) {
-    if (!state || state.kind !== "pdf") return;
-    const next = Math.min(state.pages, Math.max(1, state.page + step));
-    if (next === state.page) return;
-    state.page = next;
-    dialog.querySelector("#ev-stage").scrollTo(0, 0);
-    renderPage();
+  function locate(index) {
+    const section = dialog.querySelector("#ev-doc-" + index);
+    const stage = dialog.querySelector("#ev-stage");
+    stage.scrollTo({top: section.offsetTop - stage.offsetTop, behavior: "smooth"});
   }
 
-  function zoom(scale) {
-    if (!state || !state.kind) return;
-    state.scale = Math.min(5, Math.max(1, Math.round(scale * 100) / 100));
-    dialog.querySelector("#ev-zoom").textContent = Math.round(state.scale * 100) + "%";
-    if (state.kind === "pdf") return renderPage();
-    const image = dialog.querySelector(".ev-image");
-    image.style.width = state.scale === 1 ? "" : state.scale * 100 + "%";
-    image.classList.toggle("ev-zoomed", state.scale > 1);
+  // Light position hint: which file and which page sits in the middle of the reader.
+  function hint() {
+    if (!state) return;
+    const stage = dialog.querySelector("#ev-stage");
+    const middle = stage.getBoundingClientRect().top + stage.clientHeight / 2;
+    const pages = [...stage.querySelectorAll(".ev-page")];
+    const page = pages.find(el => { const r = el.getBoundingClientRect(); return r.top <= middle && r.bottom >= middle; }) || pages[0];
+    const docIndex = page ? Number(page.dataset.doc) : 0;
+    const doc = state.docs[docIndex];
+    const total = doc?.pdf?.numPages || 1;
+    const many = state.docs.length > 1;
+    dialog.querySelector("#ev-hint").textContent = (many ? "文件 " + (docIndex + 1) + "/" + state.docs.length + " · " : "") +
+      (total > 1 && page ? "第 " + page.dataset.page + "/" + total + " 页" : many ? doc.entry.label : "");
+    dialog.querySelectorAll("#ev-files button").forEach((item, i) => item.setAttribute("aria-current", String(i === docIndex)));
+  }
+
+  let zoomTimer;
+  function zoom(value) {
+    if (!state) return;
+    state.zoom = Math.min(4, Math.max(1, Math.round(value * 100) / 100));
+    dialog.querySelector("#ev-stage").style.setProperty("--ev-zoom", state.zoom);
+    // Sharpen the pages now on screen once the zoom settles.
+    clearTimeout(zoomTimer);
+    zoomTimer = setTimeout(() => dialog.querySelectorAll(".ev-page[data-rendered]").forEach(page => {
+      const r = page.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < innerHeight) renderPage(page);
+    }), 250);
   }
 
   document.addEventListener("click", event => {
@@ -205,7 +242,7 @@ const evidenceViewer = (() => {
     if (!trigger) return;
     event.preventDefault();
     event.stopPropagation();
-    open(trigger.dataset.evidenceRecord);
+    open(trigger.dataset.evidenceRecord, trigger);
   });
 
   return {button, open, count: recordId => entries(recordId).length};

@@ -1,7 +1,7 @@
 "use strict";
 
 const payrollRegister = (() => {
-  const moneyText = value => Number.isSafeInteger(value) ? money(value).replace(/^SGD\s*/,"S$") : "—";
+  const moneyText = value => Number.isSafeInteger(value) ? (value < 0 ? "−" : "") + money(Math.abs(value)).replace(/^SGD\s*/,"S$") : "—";
 
   function amountList(rows, field) {
     const result = finance.sumKnown(rows,row=>row[field]);
@@ -21,38 +21,50 @@ const payrollRegister = (() => {
     }).sort((a,b)=>a.display.localeCompare(b.display,"zh-Hans"));
   }
 
-  function cells(items) {
-    return items.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join("");
+  // GH-20261129-13: the page summarises, the payslip proves. Expanded view = salary lines + net + original;
+  // identity, payee details and formulas stay in the payslip. Anything a manager must act on is always shown.
+  const shortLabel = label => String(label).replace(/^[A-Za-z][A-Za-z .()/&'-]*\s+(?=\S)/, "") || label;
+  const monthTitle = month => typeof jiaanUI === "object" ? jiaanUI.monthTitle(month) : month;
+
+  function alerts(row) {
+    const list = [];
+    if (row.due > 0) list.push(["red", "未发余额 " + moneyText(row.due)]);
+    if (row.paid !== null && row.net !== row.paid) list.push(["amber", "已核银行工资与扣后应付相差 " + moneyText(Math.abs(row.net - row.paid)) + "，付款覆盖待核"]);
+    if (row.parts.some(part => part.bank != null && part.wage == null)) list.push(["amber", "银行出账与原单工资不一致，暂不计入已发工资"]);
+    const pending = row.parts.filter(part => !part.verified).length;
+    if (pending) list.push(["amber", pending + " 笔付款银行出账未核"]);
+    if (!row.parts.length && row.net > 0) list.push(["amber", "原单无可确认付款记录"]);
+    if (row.confirmedDraft) list.push(["gray", "原单标草算，金额及付款由用户确认"]);
+    return list.length ? '<ul class="payroll-alerts">' + list.map(([tone, text]) =>
+      '<li class="payroll-alert payroll-alert-' + tone + '">' + esc(text) + '</li>').join("") + '</ul>' : "";
   }
 
   function paymentList(parts) {
-    return parts.map(part=>'<li class="payroll-payment">'+info([
-      ["付款日期",part.date || "—"],["银行出账",moneyText(part.bank)],["工资金额",moneyText(part.wage)],
-      ...(part.passThrough != null ? [["代转款（不计工资）",moneyText(part.passThrough)]] : []),
-      ...(part.advance != null ? [["预支（不计工资）",moneyText(part.advance)]] : []),
-      ["核验",part.verified ? "出账已核" : "原单列示"],
-      ["来源",part.ref]
-    ])+'</li>').join("");
+    return parts.map(part => {
+      const check = part.verified ? "银行出账已核" + (part.check?.date ? "（" + part.check.date + " 按银行流水核证）" : "") : "银行出账未核";
+      const behind = part.verified && /待核/.test(part.docNote || "") ? '<small class="payroll-note">发薪单出单时写「' +
+        esc(part.docNote) + '」，之后已按银行流水核实，以核证为准。</small>' : (part.docNote ? '<small>发薪单：' + esc(part.docNote) + '</small>' : "");
+      const extra = [part.passThrough != null ? "代转款 " + moneyText(part.passThrough) + "（不计工资）" : "",
+        part.advance != null ? "预支 " + moneyText(part.advance) + "（不计工资）" : ""].filter(Boolean).join(" · ");
+      return '<li class="payroll-payment"><span><b>' + esc(part.date || "日期待核") + '</b><small>' + esc(check) + '</small>' +
+        (extra ? '<small>' + esc(extra) + '</small>' : "") + behind + '<small class="payroll-ref">' + esc(part.ref) + '</small></span>' +
+        '<strong>' + esc(moneyText(part.wage ?? part.bank)) + '</strong></li>';
+    }).join("");
   }
 
   function statement(row) {
-    const fields=[["正式姓名",row.workerName],...(row.worker?[["员工编号",row.worker]]:[]),...row.identity];
-    const payments=paymentList(row.parts);
-    const variance = row.paid !== null && row.net !== row.paid;
-    const unallocated = row.parts.some(part=>part.bank!=null && part.wage==null);
-    const original = typeof evidenceViewer === "object" ? evidenceViewer.button(row.id,"查看原始发薪单") : "";
-    return '<div class="payroll-statement"><h3>'+esc(row.month+" · "+row.period)+'</h3>'+original+
-      (row.confirmedDraft ? '<p class="hint">原单标草算，金额及付款由用户确认。</p>' : "")+
-      '<h4>收款资料</h4><dl class="info-grid">'+cells(fields)+'</dl>'+
-      '<h4>工资金额拆分</h4><ul class="payroll-lines">'+
-      row.items.map(item=>'<li><span>'+esc(item.label)+(item.basis?'<small>'+esc(item.basis)+'</small>':'')+
-        '</span><strong>'+esc(moneyText(item.amount))+'</strong></li>').join("")+
-      '</ul>'+info([["应发工资",moneyText(row.gross)],["扣后应付",moneyText(row.net)],["已核实发",moneyText(row.paid)],["未发余额",moneyText(row.due)]])+
-      (variance ? '<p class="hint">已核银行工资与原单净额相差 '+esc(moneyText(Math.abs(row.net-row.paid)))+'，付款覆盖仍需核对。</p>' : "")+
-      (unallocated ? '<p class="hint">银行出账与原单工资不一致，金额暂不计入已发工资汇总。</p>' : "")+
-      '<h4>付款记录</h4>'+(payments?'<ul class="payroll-lines">'+payments+'</ul>':'<p class="hint">原单无可确认付款记录。</p>')+
-      '<details class="payroll-source"><summary>原始发薪单引用</summary>'+
-      info([["原件",row.ref],["页码",1],["SHA-256",row.sourceHash]])+'</details></div>';
+    const original = typeof evidenceViewer === "object" ? evidenceViewer.button(row.id, "查看原始发薪单") : "";
+    const lines = row.items.map(item => '<li><span>' + esc(shortLabel(item.label)) +
+      (!original && item.basis ? '<small>' + esc(item.basis) + '</small>' : "") + '</span><strong>' +
+      esc(moneyText(item.amount)) + '</strong></li>').join("");
+    return '<div class="payroll-statement"><h3>' + esc(monthTitle(row.month)) +
+      (row.period && row.period !== "1–31" ? '<small>' + esc(row.period) + '</small>' : "") + '</h3>' + alerts(row) +
+      '<ul class="payroll-lines">' + lines + '<li class="payroll-net"><span>扣后应付</span><strong>' + esc(moneyText(row.net)) + '</strong></li></ul>' +
+      original + (!original ? '<p class="hint">没有原始发薪单，上方保留计算依据。</p>' : "") +
+      '<details class="payroll-source"><summary>付款记录与核验详情</summary>' +
+      (row.parts.length ? '<ul class="payroll-lines payroll-payments">' + paymentList(row.parts) + '</ul>' : '<p class="hint">原单无可确认付款记录。</p>') +
+      '<dl class="payroll-meta"><div><dt>已核实发</dt><dd>' + esc(moneyText(row.paid)) + '</dd></div>' +
+      '<div><dt>发薪单</dt><dd>' + esc(row.ref) + '</dd></div><div><dt>SHA-256</dt><dd>' + esc(row.sourceHash) + '</dd></div></dl></details></div>';
   }
 
   function personRow(person) {
