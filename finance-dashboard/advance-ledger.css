@@ -113,3 +113,14 @@
   .advance-checks li { grid-template-columns:1fr; }
   .advance-checks li small { grid-column:1; }
 }
+
+/* GH-20261130-02: trusted-baseline list — balance unknown, resident-site notes, real avatars, export */
+.advance-row-balance.is-unknown strong { font-size:13px; font-weight:650; color:#8a5a12; }
+.advance-site.is-note { color:#9a918a; }
+.advance-portrait.has-photo { background:#ddd; }
+.advance-export {
+  display:inline-flex; align-items:center; gap:6px; margin:14px 0 4px; min-height:38px; padding:6px 14px;
+  border:1px solid var(--line); border-radius:999px; background:#fff; color:var(--ink); font-size:13px; font-weight:650;
+}
+.advance-export::before { content:""; width:13px; height:11px; border:1.6px solid currentColor; border-radius:2px; }
+.advance-export:hover { border-color:var(--balance-red); color:var(--balance-red); }
