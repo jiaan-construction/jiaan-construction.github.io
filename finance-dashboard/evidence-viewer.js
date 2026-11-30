@@ -8,6 +8,9 @@
 // All files of a record are read as one continuous scroll, in business order. Each file is fetched from
 // evidence/<id>.bin when it comes near the screen, decrypted with its own AES-GCM key and checked against the
 // original SHA-256; PDF pages render only when they come near the screen. Nothing is offered for download.
+// GH-20261130-15 (speed): downloads queue — what is on screen first, one alone until the first file shows, then two
+// at a time. The still-encrypted file is kept in the browser cache (its name is a content id, so it never goes stale);
+// keys and decrypted content are never stored.
 const evidenceViewer = (() => {
   const escText = value => String(value ?? "").replace(/[&<>"']/g, ch =>
     ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[ch]);
@@ -16,7 +19,21 @@ const evidenceViewer = (() => {
   const ORDER = [/工卡/, /Claim/i, /付款证书|Payment.?Cert/i, /发票|Invoice/i, /回款|付款凭证|银行/];
   const rank = label => { const i = ORDER.findIndex(re => re.test(label)); return i < 0 ? 9 : i; };
   let dialog, state = null, pdfjs = null;
+  const CACHE = "jiaan-evidence-v1", PARALLEL = 2;
+  const mb = n => (n / 1048576).toFixed(n < 104857 ? 2 : 1) + " MB";
+  const reader = () => pdfjs ??= import(PDFJS).catch(error => { pdfjs = null; throw error; });
   const sets = new Map();
+
+  // Fetch the PDF reader (the biggest first-open cost) once the page is idle, as soon as it offers any original.
+  let warmed = false;
+  function warm() {
+    if (warmed) return;
+    warmed = true;
+    setTimeout(() => {
+      reader().catch(() => {});
+      fetch("vendor/pdfjs/pdf.worker.min.mjs").catch(() => {});
+    }, 1200);
+  }
 
   function entries(recordId) {
     const store = typeof demo === "object" && demo?.evidence;
@@ -28,6 +45,7 @@ const evidenceViewer = (() => {
   function button(recordId, text = "查看原始凭证") {
     const list = entries(recordId);
     if (!list.length) return "";
+    warm();
     const pages = list.length === 1 ? demo.evidence.files[list[0].file].pages : null;
     return '<button type="button" class="evidence-open" data-evidence-record="' + escText(recordId) + '">' +
       '<span class="evidence-open-icon" aria-hidden="true"></span>' + escText(text) +
@@ -51,6 +69,7 @@ const evidenceViewer = (() => {
     const docs = setDocs(items);
     sets.set(key, items);
     if (!docs.length) return "";
+    warm();
     return '<button type="button" class="evidence-open evidence-open-all" data-evidence-set="' + escText(key) + '">' +
       '<span class="evidence-open-icon" aria-hidden="true"></span>' + escText(text + "（" + (docs.length === 1 && docs[0].meta.pages > 1 ? docs[0].meta.pages + " 页" : docs.length + " 份") + "）") + '</button>';
   }
@@ -92,6 +111,7 @@ const evidenceViewer = (() => {
     if (!state) return;
     const {scrollY, trigger} = state;
     state.observer?.disconnect();
+    state.abort.abort();   // stop downloads nobody is waiting for
     state.docs.forEach(doc => { doc.pdf?.destroy(); if (doc.url) URL.revokeObjectURL(doc.url); });
     state = null;
     dialog.querySelector("#ev-stage").textContent = "";
@@ -113,7 +133,9 @@ const evidenceViewer = (() => {
   function show(docs, trigger) {
     if (!dialog) build();
     reset();
-    state = {docs, zoom: 1, scrollY: window.scrollY, trigger};
+    state = {docs, zoom: 1, scrollY: window.scrollY, trigger, want: new Set(), active: 0, shown: false, abort: new AbortController()};
+    // Opened before the idle warm-up ran: fetch the reader alongside the first file, not after it.
+    if (docs.some(doc => doc.meta.mime === "application/pdf")) reader().catch(() => {});
     const many = docs.length > 1;
     const head = doc => doc.caption ? doc.caption + " · " + doc.entry.label : doc.entry.label;
     dialog.querySelector("#evidence-viewer-title").textContent = many ? "原始凭证 · " + docs.length + " 份" : head(docs[0]);
@@ -128,7 +150,7 @@ const evidenceViewer = (() => {
       (many ? '<header class="ev-doc-head"><span>' + String(index + 1).padStart(2, "0") + '</span><b>' +
         escText(doc.caption || doc.entry.label) + '</b>' + (doc.caption ? '<small>' + escText(doc.entry.label) + '</small>' : "") +
         '</header>' : "") +
-      '<div class="ev-doc-body"><p class="ev-status">正在解密原件…</p></div>' +
+      '<div class="ev-doc-body"><p class="ev-status">等待下载 · ' + mb(doc.meta.size) + '</p></div>' +
       '<details class="ev-doc-meta"><summary>来源与校验</summary><dl></dl></details></section>').join("");
     if (!dialog.open) dialog.showModal();
     stage.scrollTop = 0;
@@ -139,25 +161,82 @@ const evidenceViewer = (() => {
 
   function seen(items) {
     for (const item of items) {
-      if (!item.isIntersecting || !state) continue;
+      if (!state) continue;
       const el = item.target;
-      if (el.classList.contains("ev-doc") && el.dataset.state === "waiting") load(Number(el.dataset.index));
-      else if (el.classList.contains("ev-page") && !el.dataset.done) renderPage(el);
+      if (el.classList.contains("ev-doc")) {
+        const index = Number(el.dataset.index);
+        if (item.isIntersecting && el.dataset.state === "waiting") state.want.add(index);
+        else state.want.delete(index);
+      } else if (item.isIntersecting && !el.dataset.done) renderPage(el);
+    }
+    pump();
+  }
+
+  // Next file: on screen first, then below, then already scrolled past.
+  function pump() {
+    const current = state;
+    if (!current) return;
+    const view = dialog.querySelector("#ev-stage").getBoundingClientRect();
+    const score = index => {
+      const r = dialog.querySelector("#ev-doc-" + index).getBoundingClientRect();
+      return index + (r.bottom <= view.top ? 2000 : r.top >= view.bottom ? 1000 : 0);
+    };
+    while (current.active < (current.shown ? PARALLEL : 1) && current.want.size) {
+      const index = [...current.want].sort((a, b) => score(a) - score(b))[0];
+      current.want.delete(index);
+      current.active++;
+      load(index).finally(() => { current.active--; current.shown = true; if (current === state) pump(); });
     }
   }
 
   const bytes = text => Uint8Array.from(atob(text), ch => ch.charCodeAt(0));
   const hex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, "0")).join("");
 
-  async function decrypt(id, meta) {
-    const response = await fetch("evidence/" + id + ".bin", {credentials: "omit", redirect: "error"});
+  // Encrypted bytes: browser cache first, otherwise download with progress.
+  async function sealedBytes(id, size, signal, progress) {
+    const url = "evidence/" + id + ".bin", total = size + 16;
+    let cache = null;
+    try {
+      cache = await caches.open(CACHE);
+      const hit = await cache.match(url);
+      if (hit) {
+        const kept = await hit.arrayBuffer();
+        if (kept.byteLength === total) return {sealed: kept, cache, url};
+      }
+    } catch { /* no cache in this browser (private mode, some in-app browsers): download every time */ }
+    const response = await fetch(url, {credentials: "omit", redirect: "error", signal});
     if (!response.ok) throw Error("fetch");
-    const sealed = await response.arrayBuffer();
-    if (sealed.byteLength !== meta.size + 16) throw Error("size");
-    const key = await crypto.subtle.importKey("raw", bytes(meta.key), "AES-GCM", false, ["decrypt"]);
-    const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: bytes(meta.iv)}, key, sealed);
-    if (hex(await crypto.subtle.digest("SHA-256", plain)) !== meta.sha256) throw Error("hash");
-    return plain;
+    let sealed;
+    if (response.body?.getReader) {
+      const stream = response.body.getReader(), buffer = new Uint8Array(total);
+      let got = 0;
+      for (;;) {
+        const {done, value} = await stream.read();
+        if (done) break;
+        if (got + value.length > total) throw Error("size");
+        buffer.set(value, got);
+        got += value.length;
+        progress(got, total);
+      }
+      if (got !== total) throw Error("size");
+      sealed = buffer.buffer;
+    } else sealed = await response.arrayBuffer();
+    if (sealed.byteLength !== total) throw Error("size");
+    cache?.put(url, new Response(sealed.slice(0))).catch(() => {});   // storage full is not an error
+    return {sealed, cache, url};
+  }
+
+  async function decrypt(id, meta, signal, progress) {
+    const {sealed, cache, url} = await sealedBytes(id, meta.size, signal, progress);
+    try {
+      const key = await crypto.subtle.importKey("raw", bytes(meta.key), "AES-GCM", false, ["decrypt"]);
+      const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: bytes(meta.iv)}, key, sealed);
+      if (hex(await crypto.subtle.digest("SHA-256", plain)) !== meta.sha256) throw Error("hash");
+      return plain;
+    } catch (error) {
+      await cache?.delete(url).catch(() => {});   // never keep a copy that failed verification
+      throw error;
+    }
   }
 
   function metaRows(section, doc, verified) {
@@ -175,14 +254,18 @@ const evidenceViewer = (() => {
     const section = dialog.querySelector("#ev-doc-" + index);
     const body = section.querySelector(".ev-doc-body");
     section.dataset.state = "loading";
+    const status = body.querySelector(".ev-status");
+    status.textContent = "正在下载 · " + mb(doc.meta.size);
     try {
-      const plain = await decrypt(doc.entry.file, doc.meta);
+      const plain = await decrypt(doc.entry.file, doc.meta, current.abort.signal, (got, total) => {
+        status.textContent = "正在下载 " + Math.floor(got * 100 / total) + "% · " + mb(doc.meta.size);
+      });
       if (current !== state) return;
       metaRows(section, doc, true);
       if (doc.meta.mime === "application/pdf") {
-        pdfjs ??= await import(PDFJS);
-        pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.mjs";
-        const pdf = await pdfjs.getDocument({data: new Uint8Array(plain), isEvalSupported: false,
+        const lib = await reader();
+        lib.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.mjs";
+        const pdf = await lib.getDocument({data: new Uint8Array(plain), isEvalSupported: false,
           standardFontDataUrl: "vendor/pdfjs/standard_fonts/", enableXfa: false}).promise;
         if (current !== state) return pdf.destroy();
         doc.pdf = pdf;
