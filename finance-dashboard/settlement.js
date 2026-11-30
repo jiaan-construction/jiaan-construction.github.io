@@ -32,22 +32,25 @@ const settlementView = (() => {
     const open = project.months.filter(openStage);
     const overdue = project.months.some(row => row.stages.payment.overdue);
     const unpaid = project.months.reduce((sum, row) => sum + (OPEN.has(row.stages.payment.state) ? row.stages.payment.open || 0 : 0), 0);
+    // 未收≠逾期：逾期金额只加总数据已标 overdue 的月份。
+    const overdueAmount = project.months.reduce((sum, row) => sum + (row.stages.payment.overdue ? row.stages.payment.open || 0 : 0), 0);
     const first = open[0] ? [open[0], ...openStage(open[0])] : null;
     let tone = "green", label = "无待办";
     if (overdue) [tone, label] = ["red", "逾期未回款"];
     else if (first) {
       const [, key, , stage] = first;
-      tone = key === "payment" ? "amber" : "gray";
+      tone = key === "payment" && stage.state === "partial" ? "amber" : "gray";
       label = {cards: "工卡未齐", claim: "待发 Claim", certificate: "待付款证书", invoice: stage.state === "partial" ? "发票未发送" : "待开票", payment: stage.label}[key];
     }
-    return {open, overdue, unpaid, first, tone, label};
+    return {open, overdue, unpaid, overdueAmount, first, tone, label};
   }
 
-  function cell(stage, name, closed) {
+  // 各环节同一套图标（共享层）。state 与 overdue 原样来自数据生成器，这里不改判定。
+  function cell(stage, name, closed, extra) {
     const state = closed ? "done" : stage.state;
-    const text = closed ? name + "：本月已结清（原记录：" + stage.label + "）" : name + "：" + stage.label;
-    return '<span class="st-cell st-' + state + (closed ? " st-closed" : "") + (stage.overdue ? " st-overdue" : "") +
-      '" title="' + esc(text) + '" aria-label="' + esc(text) + '">' + STATUS[state].icon + '</span>';
+    const title = closed ? name + "：本月已结清（原记录：" + stage.label + "）" : name + "：" + stage.label;
+    return jiaanUI.statusMark(state, {risk: !closed && Boolean(stage.overdue), title,
+      extra: "st-cell st-" + state + (closed ? " st-closed" : "") + (extra ? " " + extra : "")});
   }
 
   function stageDetail(key, name, stage) {
@@ -114,7 +117,8 @@ const settlementView = (() => {
     return '<details class="st-project" id="' + esc("P-" + project.key) + '"' + (open ? " open" : "") + '><summary class="st-head">' +
       '<span class="st-title"><strong>' + esc(project.name) + '</strong><small>' +
       esc(pending.length ? "未完成：" + pending.join("、") + (next ? " ｜ 下一步 " + next : "") : "各月无待办") +
-      (summary.unpaid ? " ｜ 未收 " + sgd(summary.unpaid) : "") + '</small></span>' +
+      '</small>' + (summary.unpaid ? '<span class="st-due">未收 <b>' + esc(sgd(summary.unpaid)) + '</b>' +
+      (summary.overdueAmount ? '<em>其中逾期 ' + esc(sgd(summary.overdueAmount)) + '</em>' : '<em class="st-nodue">无逾期</em>') + '</span>' : "") + '</span>' +
       '<span class="st-badge">' + badge(summary.label, summary.tone) + '<span class="advance-chevron" aria-hidden="true">›</span></span></summary>' +
       '<div class="st-body"><p class="st-scope">' + esc("近三个应结算月（" + monthLabel(windowStart) + "–" + monthLabel(latestDue) + "）＋更早未解决的月份") + '</p>' +
       '<div class="st-grid st-colhead" aria-hidden="true"><span>月份</span>' +
@@ -170,9 +174,10 @@ const settlementView = (() => {
       '>无待办 / 历史 ' + history.length + '</a></nav>' +
       (shown.length ? '<div class="st-list">' + shown.map(row => projectCard(row.project, row.summary, tab === "current")).join("") + '</div>' :
         '<div class="empty">暂无项目。</div>') +
-      '<p class="st-legend">' + Object.entries(STATUS)
-        .map(([state, item]) => '<span><span class="st-cell st-' + state + '">' + item.icon + '</span>' + item.label + '</span>').join("") +
-      '<span><span class="st-cell st-done st-closed">✓</span>已结清（管理视图）</span></p></section>';
+      '<p class="st-legend">' + [["done"], ["pending"], ["partial"], ["pending", true], ["unknown"], ["none"], ["na"]]
+        .map(([state, risk]) => '<span>' + jiaanUI.statusMark(state, {risk, extra: "jn-status-sm"}) +
+          jiaanUI.statusLook(state, risk).label + '</span>').join("") +
+      '<span>' + jiaanUI.statusMark("done", {extra: "jn-status-sm st-closed"}) + '已结清（管理视图）</span></p></section>';
   }
   return {render};
 })();

@@ -20,17 +20,6 @@
 .st-month > summary { min-height: 40px; padding: 2px 4px; border-radius: 8px; cursor: pointer; list-style: none; }
 .st-month > summary:hover, .st-month[open] > summary { background: #f7f3f0; }
 .st-mlabel { font-weight: 650; font-size: 14px; font-variant-numeric: tabular-nums; }
-.st-cell {
-  display: inline-grid; place-items: center; width: 26px; height: 26px; margin: 0 auto; border-radius: 50%;
-  font-size: 14px; font-weight: 700; line-height: 1;
-}
-.st-done { color: var(--green); background: #e7f4ed; }
-.st-partial { color: #8a5a12; background: #fff1df; }
-.st-pending { color: var(--red); background: #fff; box-shadow: inset 0 0 0 1.5px #e3a3a4; }
-.st-pending.st-overdue { color: #fff; background: var(--red); box-shadow: none; }
-.st-unknown { color: #6a625e; background: #efebe8; font-size: 12px; }
-.st-na { color: #b2aaa5; background: none; }
-.st-none { color: #c9c1bc; background: none; font-weight: 500; }
 .st-detail { margin: 4px 2px 10px; padding: 10px 12px; border-radius: 10px; background: #faf8f6; }
 .st-dtitle { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-weight: 650; margin-bottom: 6px; }
 .st-dtitle span { font-weight: 500; font-size: 12px; color: var(--muted); }
@@ -38,7 +27,7 @@
 .st-stages > li { display: grid; grid-template-columns: 52px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .st-name { color: var(--muted); font-size: 12px; padding-top: 4px; }
 .st-value { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
-.st-value .st-cell { margin: 0; flex: none; width: 22px; height: 22px; font-size: 12px; }
+.st-value .st-cell { margin: 0; width: 22px; height: 22px; font-size: 12px; }
 .st-value > span:last-child { min-width: 0; display: grid; gap: 2px; }
 .st-value b { font-size: 13px; }
 .st-value small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
@@ -49,11 +38,10 @@
 .st-dot { flex: none; width: 9px; height: 9px; margin-top: 4px; border-radius: 50%; }
 .st-dot.st-done { background: var(--green); }
 .st-dot.st-partial { background: #d79a3a; }
-.st-dot.st-pending { background: var(--red); box-shadow: none; }
+.st-dot.st-pending { background: var(--jn-wait); }
 .st-dot.st-unknown { background: #b9b0ab; }
 .st-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 14px; color: var(--muted); font-size: 12px; }
 .st-legend > span { display: inline-flex; align-items: center; gap: 5px; }
-.st-legend .st-cell { width: 20px; height: 20px; font-size: 11px; margin: 0; }
 
 @media (max-width: 700px) {
   .st-overview.advance-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -62,7 +50,6 @@
   .st-grid { grid-template-columns: 44px repeat(5, minmax(0, 1fr)); }
   .st-flag { font-size: 9.5px; letter-spacing: -0.2px; }
   .st-mlabel { font-size: 13px; padding-left: 2px; }
-  .st-cell { width: 24px; height: 24px; font-size: 13px; }
   .st-badge .badge { font-size: 11px; padding: 3px 7px; }
   .st-detail { padding: 9px 10px; }
   .st-stages > li { grid-template-columns: 44px 1fr; }
@@ -80,3 +67,9 @@
 }
 .st-more:hover { color: var(--ink); border-color: #cfc5be; }
 .st-empty { margin: 8px 6px 2px; }
+
+/* 未收金额放大；逾期部分另列，红色只给逾期。 */
+.st-due { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 2px; font-size: 13px; color: var(--muted); }
+.st-due b { margin-left: -4px; font-size: 18px; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-due em { font-style: normal; font-weight: 650; color: var(--jn-risk); white-space: nowrap; }
+.st-due em.st-nodue { font-weight: 500; color: var(--muted); }
