@@ -73,3 +73,6 @@
 .st-due b { margin-left: -4px; font-size: 18px; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .st-due em { font-style: normal; font-weight: 650; color: var(--jn-risk); white-space: nowrap; }
 .st-due em.st-nodue { font-weight: 500; color: var(--muted); }
+
+/* 直接开票：Claim 格写字，不画状态圆。 */
+.jn-status.st-direct { color: var(--jn-unknown); background: var(--jn-unknown-bg); font-size: 10px; font-weight: 700; letter-spacing: -0.5px; }

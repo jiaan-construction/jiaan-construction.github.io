@@ -49,8 +49,11 @@ const settlementView = (() => {
   function cell(stage, name, closed, extra) {
     const state = closed ? "done" : stage.state;
     const title = closed ? name + "：本月已结清（原记录：" + stage.label + "）" : name + "：" + stage.label;
-    return jiaanUI.statusMark(state, {risk: !closed && Boolean(stage.overdue), title,
-      extra: "st-cell st-" + state + (closed ? " st-closed" : "") + (extra ? " " + extra : "")});
+    const classes = "st-cell st-" + state + (closed ? " st-closed" : "") + (extra ? " " + extra : "");
+    // 直接开票的工地没有要交的 Claim：写明「直开」，免得看成漏交（用户 2026-11-30）。
+    if (!closed && state === "na" && /直接开票/.test(stage.label))
+      return '<span class="jn-status st-direct ' + classes + '" title="' + esc(title) + '" aria-label="' + esc(title) + '">直开</span>';
+    return jiaanUI.statusMark(state, {risk: !closed && Boolean(stage.overdue), title, extra: classes});
   }
 
   function stageDetail(key, name, stage) {
@@ -177,7 +180,8 @@ const settlementView = (() => {
       '<p class="st-legend">' + [["done"], ["pending"], ["partial"], ["pending", true], ["unknown"], ["none"], ["na"]]
         .map(([state, risk]) => '<span>' + jiaanUI.statusMark(state, {risk, extra: "jn-status-sm"}) +
           jiaanUI.statusLook(state, risk).label + '</span>').join("") +
-      '<span>' + jiaanUI.statusMark("done", {extra: "jn-status-sm st-closed"}) + '已结清（管理视图）</span></p></section>';
+      '<span>' + jiaanUI.statusMark("done", {extra: "jn-status-sm st-closed"}) + '已结清（管理视图）</span>' +
+      '<span><span class="jn-status jn-status-sm st-direct">直开</span>直接开票，不用交 Claim</span></p></section>';
   }
   return {render};
 })();
