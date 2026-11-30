@@ -49,7 +49,8 @@ const settlementView = (() => {
   function cell(stage, name, closed, extra) {
     const state = closed ? "done" : stage.state;
     const title = closed ? name + "：本月已结清（原记录：" + stage.label + "）" : name + "：" + stage.label;
-    const classes = "st-cell st-" + state + (closed ? " st-closed" : "") + (extra ? " " + extra : "");
+    const classes = "st-cell st-" + state + (closed ? " st-closed" : "") + (stage.inferred ? " st-inferred" : "") +
+      (extra ? " " + extra : "");
     // 直接开票的工地没有要交的 Claim：写明「直开」，免得看成漏交（用户 2026-11-30）。
     if (!closed && state === "na" && /直接开票/.test(stage.label))
       return '<span class="jn-status st-direct ' + classes + '" title="' + esc(title) + '" aria-label="' + esc(title) + '">直开</span>';
@@ -58,6 +59,7 @@ const settlementView = (() => {
 
   function stageDetail(key, name, stage) {
     const facts = [];
+    if (stage.inferred && stage.note) facts.push(stage.note);
     if (key === "claim") {
       if (stage.date) facts.push("发送 " + stage.date);
       if (stage.amount) facts.push("S$" + stage.amount + "（未税）");
@@ -137,6 +139,19 @@ const settlementView = (() => {
     if (listening) return;
     listening = true;
     content.addEventListener("click", event => {
+      const jump = event.target.closest("[data-st-jump]");
+      if (jump) {
+        // 名单点进去：展开所在项目和那个月。项目在另一个选项卡时保持原页。
+        event.preventDefault();
+        const row = document.getElementById(jump.dataset.stJump);
+        if (row) {
+          row.hidden = false;
+          row.open = true;
+          row.closest(".st-project").open = true;
+          row.scrollIntoView({block: "center"});
+        }
+        return;
+      }
       const button = event.target.closest("[data-st-more]");
       if (!button) return;
       const body = button.closest(".st-body");
@@ -145,6 +160,21 @@ const settlementView = (() => {
       button.setAttribute("aria-expanded", String(expand));
       button.textContent = expand ? "收起历史月份" : "查看全部历史月份（另 " + button.dataset.count + " 个月）";
     });
+  }
+
+  // Claim × 公司邮箱核对结果：先说有卡没请款的，再说说不清的。名单来自数据生成器，页面不另判。
+  function claimAudit(audit) {
+    if (!audit || !audit.checked) return '<p class="st-audit st-audit-stale">Claim 邮箱核对：本次没有数据。</p>';
+    const age = (Date.parse(jiaanUI.sgToday()) - Date.parse(String(audit.time).slice(0, 10))) / 86400000;
+    const list = (title, items, strong) => items.length ? '<p><b' + (strong ? ' class="st-audit-key"' : "") + '>' + esc(title) +
+      " " + items.length + '</b>' + items.map(item => '<a href="#" data-st-jump="' + esc(item.id) + '">' +
+        esc(item.name + " " + monthLabel(item.month)) + '</a>').join("") + '</p>' : "";
+    return '<section class="st-audit" aria-label="Claim 邮箱核对">' +
+      '<p class="st-audit-head">Claim 对公司邮箱：' + audit.checked + " 个工地月，邮件已核 " + audit.sent +
+      '<small>' + esc("核对于 " + String(audit.time).slice(0, 16).replace("T", " ") + (age > 3 ? " · 已超过 3 天，需重核" : "")) + '</small></p>' +
+      (audit.unbilled.length ? list("有工卡、未请款", audit.unbilled, true) : '<p>没有「有工卡、未请款」的月份。</p>') +
+      list("记已发，邮箱未见", audit.unseen) + list("邮箱有疑似件", audit.suspect) +
+      list("已开票，邮箱未见 Claim", audit.invoicedNoMail) + '</section>';
   }
 
   function render(data, filters) {
@@ -163,7 +193,7 @@ const settlementView = (() => {
     const metrics = [
       ["未回款项目", unpaidProjects + " 个", overdue ? "其中逾期 " + overdue + " 个" : ""],
       ["待开票", count(row => OPEN.has(row.stages.invoice.state)) + " 个月", "含已开未发送"],
-      ["待发 Claim", count(row => OPEN.has(row.stages.claim.state)) + " 个月", ""],
+      ["有卡未请款", count(row => OPEN.has(row.stages.claim.state)) + " 个月", ""],
       ["工卡未齐", count(row => row.stages.cards.state === "pending") + " 个月",
         "另 " + count(row => row.stages.cards.state === "partial") + " 个月已到、收齐待确认"]
     ];
@@ -171,7 +201,8 @@ const settlementView = (() => {
     content.innerHTML = '<section class="advance-page settlement-page">' +
       '<section class="advance-overview st-overview" aria-label="项目结算汇总">' + metrics.map(([label, value, note]) =>
         '<div><span>' + label + '</span><strong>' + esc(value) + '</strong>' + (note ? '<small>' + esc(note) + '</small>' : "") + '</div>').join("") +
-      '<p>' + esc("回款与发票按 QuickBooks " + (data.settlement?.qbSnapshots?.slice(-1)[0] || "") + " 快照；Claim 按月度结算状态卡；工卡按收卡一览。") + '</p></section>' +
+      '<p>' + esc("回款与发票按 QuickBooks " + (data.settlement?.qbSnapshots?.slice(-1)[0] || "") + " 快照；Claim 按公司邮箱已发送核对；工卡按收卡一览。") + '</p></section>' +
+      claimAudit(data.settlement?.claimAudit) +
       '<nav class="st-tabs" aria-label="项目范围"><a href="' + esc(url("claims")) + '"' + (tab === "current" ? ' aria-current="page"' : "") +
       '>当前项目 ' + current.length + '</a><a href="' + esc(url("claims", {view: "history"})) + '"' + (tab === "history" ? ' aria-current="page"' : "") +
       '>无待办 / 历史 ' + history.length + '</a></nav>' +
@@ -181,7 +212,8 @@ const settlementView = (() => {
         .map(([state, risk]) => '<span>' + jiaanUI.statusMark(state, {risk, extra: "jn-status-sm"}) +
           jiaanUI.statusLook(state, risk).label + '</span>').join("") +
       '<span>' + jiaanUI.statusMark("done", {extra: "jn-status-sm st-closed"}) + '已结清（管理视图）</span>' +
-      '<span><span class="jn-status jn-status-sm st-direct">直开</span>直接开票，不用交 Claim</span></p></section>';
+      '<span><span class="jn-status jn-status-sm st-direct">直开</span>直接开票，不用交 Claim</span>' +
+      '<span>' + jiaanUI.statusMark("done", {extra: "jn-status-sm st-inferred"}) + '按开票推定，原件未归档</span></p></section>';
   }
   return {render};
 })();

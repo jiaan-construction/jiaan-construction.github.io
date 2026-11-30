@@ -76,3 +76,14 @@
 
 /* 直接开票：Claim 格写字，不画状态圆。 */
 .jn-status.st-direct { color: var(--jn-unknown); background: var(--jn-unknown-bg); font-size: 10px; font-weight: 700; letter-spacing: -0.5px; }
+
+/* Claim 邮箱核对栏；虚线勾＝按开票推定（原件未归档）。 */
+.st-audit { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; }
+.st-audit p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 4px 0; }
+.st-audit-head { font-weight: 650; }
+.st-audit-head small { font-weight: 500; font-size: 11.5px; color: var(--muted); }
+.st-audit b { font-weight: 650; }
+.st-audit-key { font-size: 14px; }
+.st-audit a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; padding: 4px 0; }
+.st-audit-stale { color: var(--muted); }
+.jn-status.st-inferred { box-shadow: none; border: 1.5px dashed var(--jn-done); }
