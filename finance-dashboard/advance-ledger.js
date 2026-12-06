@@ -74,9 +74,11 @@ const advanceLedger = (() => {
       rows.map(row=>row.date).filter(Boolean).sort().at(-1);
     const account = workerSummary(rows,complete);
     // GH-20261129-14: settled comes only from the payroll deduction register (balance 0, nothing pending).
-    if (profile.ledger) account.state = profile.ledger.settled ? "closed" : profile.ledger.balance > 0 ? "open" : "review";
+    // 2026-12-06 unified view: balance = advances + loans/other register debts (ledger.totalBalance, counted once)
+    const owedNow = l => Number.isSafeInteger(l.totalBalance) ? l.totalBalance : l.balance;
+    if (profile.ledger) account.state = profile.ledger.settled && !(profile.ledger.loanBalance > 0) ? "closed" : owedNow(profile.ledger) > 0 ? "open" : "review";
     const ledger = !profile.unmatched && profile.ledger ? profile.ledger : null;
-    const balance = ledger && Number.isSafeInteger(ledger.balance) ? ledger.balance : null;
+    const balance = ledger && Number.isSafeInteger(owedNow(ledger)) ? owedNow(ledger) : null;
     const confirmed = Boolean(ledger) && balance != null && ledger.balanceStatus !== "unconfirmed";
     return {key, rows, profile, recent, account, ledger, balance, confirmed};
   }
@@ -120,6 +122,14 @@ const advanceLedger = (() => {
         items.push({record:move.id, row, move, date:move.date, type: /现金/.test(move.title) ? "现金归还" : "工资扣回",
           amount:move.amount, sign:"−", status:"已核实 · " + (move.title || "").replace(/\s*工资扣回$/," 工资"), issues:[], recovery:true});
     }
+    for (const loan of group.ledger?.loans || []) {
+      items.push({record:loan.id, loan, date:loan.date, type:loan.nature, amount:loan.original, sign:"",
+        status:(loan.plan || "") + (loan.consent === "已同意-口述" ? " · 同意仅口述" : ""),
+        issues: loan.preDeducted > 0 ? ["基准前已扣 "+money(loan.preDeducted)+"，剩余 "+money(loan.original-loan.preDeducted)] : []});
+      for (const move of loan.movements || [])
+        items.push({record:move.id, loan, move:{...move, title:move.month+" 工资扣回"}, date:move.date, type:"工资扣回", amount:move.amount, sign:"−",
+          status:"已核实 · "+move.month+" 工资", issues:[], recovery:true});
+    }
     for (const cash of group.ledger?.cashPending || [])
       items.push({record:cash.id, date:cash.date, type:"现金归还", amount:cash.amount, sign:"−", status:"待核，未计入余额",
         detail:cash.status, issues: cash.note ? [cash.note] : [], pendingCash:true});
@@ -142,6 +152,7 @@ const advanceLedger = (() => {
     const lines = items.map(item => {
       const row = item.row;
       const facts = item.move ? [item.move.check, item.move.ref] :
+        item.loan ? [item.loan.note, typeof evidenceViewer === "object" && evidenceViewer.count(item.record) ? "原件已上线" : "无在线原件"] :
         item.pendingCash ? [item.status, item.detail] :
         [row.payment, row.paidAt ? "付款日 " + row.paidAt : "付款日待核", "收款人 " + (row.payerName || "未显示"),
           typeof evidenceViewer === "object" && evidenceViewer.count(row.id) ? "原件已上线" : row.evidenceFile ? "原件在内部索引" : "无原件"];
@@ -169,11 +180,17 @@ const advanceLedger = (() => {
     } else if (ledger) {
       const recovered = ledger.wage + ledger.cash;
       const base = ledger.baseline;
-      const note = !group.confirmed ? "按现有记录 " + money(ledger.balance) :
+      const loanDeducted = (ledger.loans || []).reduce((sum,l)=>sum+l.deducted,0);
+      const loanOriginal = (ledger.loans || []).reduce((sum,l)=>sum+l.original,0);
+      const shownBalance = Number.isSafeInteger(ledger.totalBalance) ? ledger.totalBalance : ledger.balance;
+      const note = !group.confirmed ? "按现有记录 " + money(shownBalance) :
         base ? shortDate(base.date) + " " + base.by + "确认" : "";
+      const period = ledger.period;
       head = figures([["登记预支",money(ledger.advanced)],
-        ["已核实扣回",money(recovered),ledger.cash?"含现金归还 "+money(ledger.cash):""],
-        ["未扣回余额",group.confirmed?money(ledger.balance):"余额待确认",note,true]])+
+        ...(ledger.loans?.length ? [["借款／其他应扣",money(loanOriginal),ledger.loans.map(l=>l.nature).join("、")]] : []),
+        ["已核实扣回",money(recovered+loanDeducted),ledger.cash?"含现金归还 "+money(ledger.cash):""],
+        ...(period && (period.planned || period.actual) ? [[period.month+" 计划／实扣",money(period.planned)+"／"+money(period.actual),"实扣以发薪单确认为准"]] : []),
+        ["未扣回余额",group.confirmed?money(shownBalance):"余额待确认",note,true]])+
         (!group.confirmed && ledger.balanceIssue ? '<p class="advance-plan">待确认原因：'+esc(ledger.balanceIssue)+'</p>' : "");
     } else {
       const registered = account.confirmed.value;
